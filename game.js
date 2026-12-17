@@ -1,247 +1,419 @@
-/* Matchmaking automático do CS Normal e do CS Rank e execução das partidas no servidor. */
+/* Cliente da partida: carrega, prevê o próprio movimento, envia comandos, desenha o que a autoridade manda.
+   Não decide dano, munição, dinheiro nem placar. */
 'use strict';
-const crypto = require('crypto');
-const D = globalThis.DML;
-const eco = require('./economy');
 
-const TICK = 1000 / 30, COLORS_SLOT = [0, 1, 1, 0, 0, 1, 1, 0];
-const now = () => Date.now();
+const G = {
+  sess: null, active: false, paused: false, loading: false, mode: '', map: '', you: null, world: null,
+  ents: new Map(), snap: null, buf: [], priv: null, offset: null, rt: 0, t: 0, noise: {},
+  cool: 0, rl: 0, rlAt: -9, swT: 0, swAt: -9, ammo: 0, shotAt: -9, shotN: 0, recP: 0, recY: 0, recTP: 0, recTY: 0,
+  tp: -1, co: 0, dead: false, killer: null, spec: null, eye: 1.62, shake: 0, netAcc: 0, stepAcc: 0, podium: null
+};
 
-class Game {
-  constructor(accounts, db, cfg = {}) {
-    this.accounts = accounts; this.db = db;
-    this.cfg = Object.assign({ waitCs: 12000, waitRank: 20000, loadMax: 60000, rejoinMax: 45000, freeze: 0 }, cfg);
-    this.sessions = new Set(); this.queue = []; this.rooms = new Set(); this.byAcc = new Map();
-    this.timer = setInterval(() => this.matchmake(), 250);
-    this.hb = setInterval(() => { for (const s of this.sessions) { if (!s.ws.alive) { s.ws.done(); continue } s.ws.alive = false; s.ws.ping() } }, 15000);
+const Game = (() => {
+  const cs = () => D.isCS(G.mode);
+  const me = () => G.ents.get(G.you);
+  const clock = () => performance.now() / 1000;
+  const teamLook = p => p.dummy ? 9 : G.mode === 'ffa' || G.mode === 'train' ? null : p.team;
+  const fwd = (yaw, pitch) => [-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch)];
+
+  /* ---------- soldados ---------- */
+  function ensureEnt(p) {
+    let e = G.ents.get(p.id);
+    if (!e) { e = { id: p.id, x: 0, y: 0, z: 0, vx: 0, vz: 0, vy: 0, yaw: 0, pitch: 0, speed: 0, crouch: false, sprint: false, aim: false, airborne: false, dead: false, reload: 0, w: p.weapon || 'glock', hp: D.RULES.hp, k: 0, d: 0, a: 0, emote: null, mesh: null }; G.ents.set(p.id, e) }
+    Object.assign(e, { name: p.name, team: p.team, bot: p.bot, dummy: p.dummy, look: p.look || {}, skins: p.skins || {}, rankPts: p.rankPts, gone: p.gone });
+    const key = JSON.stringify([e.look, teamLook(p), qIndex()]);
+    if (e.key !== key) {
+      if (e.mesh) scene.remove(e.mesh);
+      e.key = key; e.mesh = createChar(e.look, teamLook(p)); e.gun = null; e.gunKey = ''; e.mark = null; scene.add(e.mesh);
+      setCharGun(e, e.w);
+    }
+    return e;
   }
-  stop() { clearInterval(this.timer); clearInterval(this.hb); for (const r of this.rooms) r.dispose(); for (const s of this.sessions) s.ws.close() }
-
-  connect(ws, ip) {
-    const s = { ws, ip, acc: null, n: 0, sec: 0 };
-    this.sessions.add(s);
-    ws.on('message', t => {
-      const sec = now() / 1000 | 0; if (sec !== s.sec) { s.sec = sec; s.n = 0 } if (++s.n > 160) return ws.close();
-      let m; try { m = JSON.parse(t) } catch (e) { return }
-      if (!m || typeof m !== 'object') return;
-      try { this.message(s, m) } catch (e) { console.error('Erro na mensagem', m.type, e) }
-    });
-    ws.on('close', () => this.disconnect(s));
-    return s;
+  function removeEnt(id) { const e = G.ents.get(id); if (!e) return; scene.remove(e.mesh); G.ents.delete(id) }
+  function roster(players) {
+    const ids = new Set(players.map(p => p.id));
+    for (const id of [...G.ents.keys()]) if (!ids.has(id)) removeEnt(id);
+    players.forEach(ensureEnt);
   }
-  send(s, obj) { if (s && s.ws.open) s.ws.send(JSON.stringify(obj)) }
+  function clearEnts() { for (const id of [...G.ents.keys()]) removeEnt(id) }
 
-  message(s, m) {
-    if (m.type === 'ping') return this.send(s, { type: 'pong', t: m.t });
-    if (m.type === 'auth') {
-      const acc = this.accounts.auth(m.token); if (!acc) return this.send(s, { type: 'err', code: 'auth', msg: 'Sessão inválida. Entre novamente.' });
-      for (const o of this.sessions) if (o !== s && o.acc === acc) { this.send(o, { type: 'err', code: 'replaced', msg: 'Sua conta foi aberta em outro aparelho.' }); o.acc = null; this.dequeue(o); const r = this.byAcc.get(acc.id); if (r) r.drop(o); o.ws.close() }
-      s.acc = acc; this.send(s, { type: 'auth', ok: true, profile: eco.view(acc) });
-      const room = this.byAcc.get(acc.id); if (room) room.rejoin(s);
+  /* armas que este jogador pode sacar fora do CS (as compradas no lobby; no treino, todas) */
+  function ownedWeapons() {
+    if (G.mode === 'train') return D.WK.slice();
+    const owned = (Net.profile && Net.profile.owned) || [];
+    return D.WK.filter(k => !D.WEAPONS[k].unlock || owned.includes('w:' + k));
+  }
+  const slots = () => cs() ? [G.priv && G.priv.prim, G.priv && G.priv.sec].filter(Boolean) : ownedWeapons();
+
+  /* ---------- entrada na partida ---------- */
+  async function join(sess) {
+    leave(true);
+    G.sess = sess; const info = sess.info; G.mode = info.mode; G.map = info.map; G.you = info.you;
+    G.snap = null; G.buf = []; G.priv = null; G.offset = null; G.tp = -1; G.co = 0; G.dead = false; G.spec = null; G.noise = {}; G.loading = true; G.resume = !!info.resume;
+    let started = false, players = info.players;
+    sess.on = {
+      loading: p => UI.loading.players(p, G.ents),
+      roster: list => { players = list; if (!G.loading) roster(list) },
+      start: now => { started = true; if (!G.loading) begin() },
+      state: (s, m, ev) => onState(s, m, ev),
+      result: r => finish(r),
+      aborted: msg => { leave(); UI.home(); toast(msg) }
+    };
+    SFX.inMatch = true;
+    UI.loading.show(info);
+    const step = async (p, label) => { if (G.sess !== sess) throw 'cancel'; UI.loading.progress(p, label); sess.progress(p); await nextFrame(); if (G.sess !== sess) throw 'cancel' };
+    try {
+      await step(5, 'Preparando o campo de batalha');
+      FX.clear(); VM.reset();
+      await step(12, 'Construindo o mapa');
+      G.world = loadMap3D(G.map); camera.far = Q().far + 40; camera.updateProjectionMatrix(); scene.fog && (scene.fog.far = Math.min(scene.fog.far, Q().far));
+      await step(46, 'Fotografando o terreno');
+      UI.loading.preview(info);
+      await step(52, 'Equipando os soldados');
+      let n = 0;
+      for (const p of players) { ensureEnt(p); await step(52 + Math.round(26 * ++n / players.length), 'Equipando os soldados') }
+      await step(80, 'Preparando as armas');
+      const mine = me();
+      VM.set(mine.w, mine.skins[mine.w], mine.look, teamLook(mine), true);
+      await step(88, 'Compilando efeitos');
+      renderer.compile(scene, camera); renderer.compile(VM.scene, VM.camera); renderer.shadowMap.needsUpdate = true;
+      await step(100, sess.kind === 'local' ? 'Pronto' : 'Aguardando os outros jogadores');
+    } catch (e) {
+      if (e !== 'cancel') { console.error(e); leave(); UI.home(); toast('Não foi possível carregar a partida. Tente uma qualidade gráfica menor.') }
       return;
     }
-    if (!s.acc) return this.send(s, { type: 'err', code: 'auth', msg: 'Faça login primeiro.' });
-    const room = this.byAcc.get(s.acc.id);
-    switch (m.type) {
-      case 'queue': {
-        if (m.mode !== 'cs' && m.mode !== 'csrank') return;
-        if (room) return room.rejoin(s);
-        if (m.mode === 'csrank' && s.acc.cooldown > now()) return this.send(s, { type: 'err', code: 'cooldown', msg: `Você abandonou uma partida. Aguarde ${Math.ceil((s.acc.cooldown - now()) / 60000)} min para jogar CS Rank.` });
-        this.dequeue(s);
-        const e = { s, mode: m.mode, since: now(), said: 0 };
-        this.queue.push(e); this.backfill(e); if (this.queue.includes(e)) this.status(e);
+    G.loading = false; roster(players);
+    sess.ready();
+    if (started && !G.active) begin();
+  }
+
+  function begin() {
+    if (G.active || !G.sess) return;
+    G.active = true; G.paused = false; G.t = 0; G.cool = 0; G.rl = 0; G.swT = 0; G.shotN = 0; G.recP = G.recY = G.recTP = G.recTY = 0; G.netAcc = 0;
+    Controls.reset(); HUD.show(G.mode); UI.enterMatch();
+    if (G.priv) applyPriv(G.priv, true);
+    if (G.snap && cs()) HUD.phase({ ph: G.snap.ph, round: G.snap.round, s: G.snap.s, resume: true });
+  }
+
+  /* ---------- mensagens da autoridade ---------- */
+  function onState(s, mine, ev) {
+    if (!G.sess) return;
+    const t = clock(), off = s.now - t;
+    G.offset = G.offset === null || Math.abs(off - G.offset) > .4 ? off : G.offset + (off - G.offset) * .08;
+    G.snap = s; G.buf.push(s); if (G.buf.length > 24) G.buf.shift();
+    if (mine) { G.priv = mine; if (G.active) applyPriv(mine) }
+    if (G.active) for (const e of ev) event(e);
+  }
+
+  function applyPriv(p, first) {
+    const e = me(); if (!e) return;
+    const t = clock(), lat = G.sess.kind === 'local' ? 0 : (Net.latency || 100) / 1000;
+    if (p.tp !== G.tp) {
+      G.tp = p.tp; G.co = p.co; e.x = p.x; e.y = p.y; e.z = p.z; e.vx = e.vz = e.vy = 0; e.airborne = false; e.yaw = p.yaw; e.pitch = 0; G.recP = G.recY = G.recTP = G.recTY = 0; setWeapon(p.w, true); G.ammo = p.ammo[p.w] ?? 0; G.rl = 0; Controls.stand();
+    } else if (p.co > G.co) { G.co = p.co; e.x = p.x; e.y = p.y; e.z = p.z; e.vx = e.vz = e.vy = 0 }
+    if (p.dead && !G.dead) { G.dead = true; G.spec = null; G.rl = 0; Controls.release(); HUD.death(G.killer) }
+    else if (!p.dead && G.dead) { G.dead = false; G.killer = null; G.spec = null; HUD.revive(); setWeapon(p.w, true); G.ammo = p.ammo[p.w] }
+    e.dead = p.dead; e.hp = p.hp; e.k = p.k; e.d = p.d; e.a = p.a;
+    if (p.w !== e.w && t - G.swAt > .5 + lat) setWeapon(p.w);
+    if (p.w === e.w) {
+      const sv = p.ammo[p.w] ?? 0;
+      G.ammo = t - G.shotAt > .3 + lat ? sv : Math.min(G.ammo, sv);
+      if (p.rl > 0) { if (!G.rl && t - G.rlAt > .25 + lat) { G.rl = p.rl; SFX.run('switch') } else if (G.rl && Math.abs(p.rl - G.rl) > .35 + lat) G.rl = p.rl }
+      else if (G.rl && t - G.rlAt > .4 + lat * 2) G.rl = 0;
+    }
+  }
+
+  function setWeapon(k, quiet) {
+    const e = me(); if (!e || !D.WEAPONS[k]) return;
+    if (e.w !== k || e.gunKey !== k) { e.w = k; setCharGun(e, k) }
+    VM.set(k, e.skins[k], e.look, teamLook(e), quiet && VM.key === k);
+  }
+
+  function event(ev) {
+    const you = G.you, mine = me();
+    switch (ev.t) {
+      case 'shot': {
+        const e = G.ents.get(ev.id);
+        if (ev.id === you) return FX.shot(myMuzzle(), ev.e, true);
+        let from = ev.o;
+        if (e && e.gun) { e.shotK = 1; e.mesh.updateMatrixWorld(true); const v = e.gun.localToWorld(new THREE.Vector3().fromArray(e.gun.userData.muzzle)); from = [v.x, v.y, v.z] }
+        FX.shot(from, ev.e, false);
+        if (mine) SFX.shot(ev.w, Math.max(1, Math.hypot(ev.o[0] - mine.x, ev.o[2] - mine.z)));
+        G.noise[ev.id] = G.t; return;
+      }
+      case 'dmg': {
+        const v = G.ents.get(ev.v); if (v) v.flinch = 1;
+        if (ev.by === you && ev.v !== you) { FX.damage(ev.x, ev.y, ev.z, ev.n, ev.hs); HUD.hit(ev.hs); SFX.run(ev.hs ? 'head' : 'hit') }
+        if (ev.v === you) { HUD.hurt(ev.n, ev.fx, ev.fz, ev.armor); SFX.run('hurt'); G.shake = Math.min(1, G.shake + ev.n / 90) }
         return;
       }
-      case 'cancel': this.dequeue(s); return this.send(s, { type: 'queue', cancelled: true });
-      case 'loading': return room && room.progress(s, m.p);
-      case 'loaded': return room && room.loaded(s);
-      case 'in': return room && room.input(s, m.m);
-      case 'leave': return room && room.leave(s);
-    }
-  }
-  dequeue(s) { this.queue = this.queue.filter(e => e.s !== s) }
-  disconnect(s) {
-    this.sessions.delete(s); this.dequeue(s);
-    const r = s.acc && this.byAcc.get(s.acc.id); if (r) r.drop(s);
-  }
-  status(e) { e.said = now(); this.send(e.s, { type: 'queue', mode: e.mode, elapsed: now() - e.since, searching: this.queue.filter(q => q.mode === e.mode).length, maxWait: e.mode === 'cs' ? this.cfg.waitCs : this.cfg.waitRank }) }
-
-  /* quem chega enquanto uma partida de CS Normal ainda carrega ocupa o lugar de um bot */
-  backfill(e) {
-    if (e.mode !== 'cs') return;
-    for (const r of this.rooms) if (r.mode === 'cs' && r.state === 'loading' && r.takeBot(e.s)) return this.dequeue(e.s);
-  }
-
-  matchmake() {
-    const t = now();
-    for (const mode of ['cs', 'csrank']) {
-      let guard = 0;
-      while (guard++ < 20) {
-        const q = this.queue.filter(e => e.mode === mode).sort((a, b) => a.since - b.since); if (!q.length) break;
-        let group = null;
-        /* procura 8 pessoas reais primeiro; na ranqueada, patentes próximas, abrindo com a espera */
-        for (const head of q) {
-          const waited = t - head.since, maxWait = mode === 'cs' ? this.cfg.waitCs : this.cfg.waitRank;
-          let list = q;
-          if (mode === 'csrank') {
-            const win = waited < maxWait * .5 ? 1 : waited < maxWait * .85 ? 2 : 99, ht = D.tierOf(head.s.acc.rank.pts);
-            list = q.filter(e => Math.abs(D.tierOf(e.s.acc.rank.pts) - ht) <= win);
-          }
-          if (list.length >= 8) { group = list.slice(0, 8); break }
-          if (waited >= maxWait) { group = list; break }
-        }
-        if (!group) break;
-        this.queue = this.queue.filter(e => !group.includes(e));
-        new Room(this, mode, group.map(e => e.s));
+      case 'kill': {
+        const by = G.ents.get(ev.by), v = G.ents.get(ev.v);
+        HUD.feed(by, v, ev.w, ev.hs);
+        if (ev.v === you) { G.killer = by && by !== v ? { name: by.name, w: ev.w, id: by.id } : null; HUD.death(G.killer); SFX.run('die') }
+        else if (ev.by === you) { SFX.run('kill'); HUD.killPop(v ? v.name : '', ev.hs) }
+        else if (ev.as === you) HUD.killPop(v ? v.name : '', false, true);
+        return;
+      }
+      case 'reload': if (ev.id === you && ev.w === (mine && mine.w)) { if (!G.rl) { G.rl = ev.dur; SFX.reload(ev.w) } } return;
+      case 'switch': if (ev.id === you) { G.swAt = -9; setWeapon(ev.w); G.ammo = (G.priv && G.priv.ammo[ev.w]) ?? D.WEAPONS[ev.w].mag; G.rl = 0 } return;
+      case 'buy': if (ev.to === you) { SFX.run('buy'); HUD.bought(ev.item) } return;
+      case 'deny': if (ev.to === you) { SFX.run('deny'); toast({ locked: 'Arma bloqueada: compre na loja do lobby', closed: 'A loja só abre na preparação', owned: 'Você já tem isso', money: 'Dinheiro insuficiente' }[ev.why] || 'Ação não permitida') } return;
+      case 'pay': if (ev.to === you) HUD.pay(ev.n); return;
+      case 'phase': {
+        if (ev.ph === 'live') SFX.run('round');
+        if (ev.ph === 'over') { const win = ev.win === (mine && mine.team); SFX.run(ev.win < 0 ? 'round' : win ? 'win' : 'lose') }
+        if (ev.ph === 'freeze') { FX.clear(); G.noise = {} }
+        return HUD.phase(ev);
+      }
+      case 'wave': return HUD.banner('ONDA ' + ev.n, 'Elimine todos os inimigos', 2200);
+      case 'emoji': {
+        const e = G.ents.get(ev.id); if (!e || !D.EMOJIS[ev.e]) return;
+        const ally = ev.id === you || (G.mode !== 'ffa' && mine && e.team === mine.team);
+        if (ally) FX.bubble(ev.id, D.EMOJIS[ev.e]); else HUD.chat(e.name, D.EMOJIS[ev.e]);
+        return;
       }
     }
-    for (const e of this.queue) if (t - e.said >= 1000) this.status(e);
-  }
-}
-
-class Room {
-  constructor(game, mode, sessions) {
-    this.game = game; this.mode = mode; this.id = crypto.randomBytes(6).toString('hex'); this.state = 'loading'; this.created = now(); this.members = new Map(); this.n = 0; this.emptyAt = 0;
-    const map = D.CS_MAPS[crypto.randomInt(D.CS_MAPS.length)];
-    const tiers = sessions.map(s => D.tierOf(s.acc.rank.pts)), avgTier = Math.round(tiers.reduce((a, b) => a + b, 0) / tiers.length);
-    this.skill = mode === 'csrank' ? D.BOTSKILL[avgTier] : .35 + Math.random() * .25;
-    this.match = new D.Match({ id: this.id, mode, map, skill: this.skill });
-    /* distribui as pessoas entre as duas equipes por força; bots completam o 4 x 4 */
-    const flip = crypto.randomInt(2), sorted = sessions.slice().sort((a, b) => b.acc.rank.pts - a.acc.rank.pts);
-    const count = [0, 0];
-    sorted.forEach((s, i) => { const team = COLORS_SLOT[i] ^ flip; this.addHuman(s, 'p' + this.n++, team); count[team]++ });
-    const names = D.BOT_NAMES.slice().sort(() => Math.random() - .5);
-    for (const team of [0, 1]) while (count[team] < 4) { this.addBot(team, names.pop(), avgTier); count[team]++ }
-    game.rooms.add(this);
-    for (const m of this.members.values()) this.sendFound(m, false);
-    this.last = process.hrtime.bigint(); this.frame = 0;
-    this.timer = setInterval(() => { try { this.tick() } catch (e) { console.error('Erro na partida', this.id, e); this.abort() } }, TICK);
-  }
-  addHuman(s, pid, team) {
-    const a = s.acc, eq = a.eq;
-    this.match.add({ id: pid, name: a.name, team, acc: a.id, rankPts: a.rank.pts, skins: eq.skins, look: { char: eq.char, uniform: eq.uniform, helmet: eq.helmet, backpack: eq.backpack, avatar: eq.avatar, nameColor: eq.nameColor },
-      emotes: Object.keys(D.EMOTES).filter(k => eco.owns(a, 'em:' + k)), emojis: Object.keys(D.EMOJIS).filter(k => eco.owns(a, 'ej:' + k)) });
-    this.members.set(a.id, { acc: a, s, pid, team, loaded: false, pct: 0, left: false, ip: s.ip });
-    this.game.byAcc.set(a.id, this);
-  }
-  addBot(team, name, avgTier) {
-    const chars = ['soldado', 'ranger', 'recruta', 'veterano'];
-    this.match.add({ id: 'p' + this.n++, name: name || 'Recruta', team, bot: true, skill: this.skill, rankPts: this.mode === 'csrank' ? D.RANKS[avgTier].min : 0, look: { char: chars[this.n % 4], uniform: 'padrao', helmet: 'padrao', backpack: 'padrao' } });
-  }
-  takeBot(s) {
-    if (this.members.size >= 8 || ![...this.members.values()].some(m => !m.left && m.s)) return false;
-    const humans = [0, 0]; for (const m of this.members.values()) humans[m.team]++;
-    const team = humans[0] <= humans[1] ? 0 : 1;
-    const bot = [...this.match.players.values()].find(p => p.bot && !p.acc && p.team === team); if (!bot) return false;
-    this.match.remove(bot.id); this.addHuman(s, bot.id, team);
-    const me = this.members.get(s.acc.id); this.sendFound(me, false);
-    this.broadcast({ type: 'roster', players: this.match.info() });
-    return true;
-  }
-  sendFound(m, resume) { this.game.send(m.s, { type: 'found', resume, id: this.id, mode: this.mode, map: this.match.map, you: m.pid, players: this.match.info() }) }
-  broadcast(o) { const t = JSON.stringify(o); for (const m of this.members.values()) if (m.s && m.s.ws.open) m.s.ws.send(t) }
-  member(s) { const m = this.members.get(s.acc && s.acc.id); return m && m.s === s ? m : null }
-
-  progress(s, p) { const m = this.member(s); if (!m || typeof p !== 'number') return; m.pct = Math.max(0, Math.min(100, p | 0)); if (this.state === 'loading') this.broadcast(this.loadState()) }
-  loadState() { return { type: 'loading', p: Object.fromEntries([...this.members.values()].filter(m => !m.left).map(m => [m.pid, m.loaded ? 100 : m.pct])) } }
-  loaded(s) {
-    const m = this.member(s); if (!m) return;
-    m.loaded = true; m.pct = 100;
-    const p = this.match.players.get(m.pid);
-    if (this.state === 'playing') { this.control(p, m, true); this.game.send(s, { type: 'start', now: this.match.t }) }
-    else { this.broadcast(this.loadState()); this.maybeStart() }
-  }
-  control(p, m, human) {
-    if (!p) return;
-    p.bot = !human; p.gone = !human; p.tp++; p.budget = 2; if (!human) D.botReset(p);
-    this.match.roster++; this.broadcast({ type: 'roster', players: this.match.info() });
-  }
-  maybeStart() {
-    if (this.state !== 'loading') return;
-    const live = [...this.members.values()].filter(m => !m.left && m.s);
-    if (!live.every(m => m.loaded) && now() - this.created < this.game.cfg.loadMax) return;
-    if (!live.length) return;
-    this.state = 'playing';
-    for (const m of this.members.values()) if (!m.loaded && !m.left) this.control(this.match.players.get(m.pid), m, false);   // quem não carregou: bot assume até chegar
-    this.match.start(); this.broadcast({ type: 'start', now: this.match.t });
-  }
-  input(s, msg) { const m = this.member(s); if (m && this.state === 'playing' && msg) this.match.input(m.pid, msg) }
-
-  drop(s) {
-    const m = [...this.members.values()].find(x => x.s === s); if (!m || this.state === 'done') return;
-    m.s = null; m.loaded = false; m.pct = 0;
-    if (this.state === 'playing') this.control(this.match.players.get(m.pid), m, false);
-    this.maybeStart();
-  }
-  rejoin(s) {
-    const m = this.members.get(s.acc.id); if (!m || m.left || this.state === 'done') return;
-    m.s = s; m.ip = s.ip; m.loaded = false; m.pct = 0; this.emptyAt = 0;
-    this.sendFound(m, true);
-  }
-  async leave(s) {
-    const m = this.member(s); if (!m || this.state === 'done') return;
-    m.left = true; m.s = null;
-    this.game.byAcc.delete(m.acc.id);
-    const p = this.match.players.get(m.pid); if (p) this.control(p, m, false);
-    let rank = null;
-    if (this.mode === 'csrank') { rank = eco.abandon(m.acc); await this.game.db.save(m.acc) }
-    this.game.send(s, { type: 'left', rank, profile: eco.view(m.acc) });
-    this.maybeStart();
-    if (![...this.members.values()].some(x => !x.left)) this.abort();
   }
 
-  tick() {
-    const t = process.hrtime.bigint(), dt = Math.min(.1, Number(t - this.last) / 1e9); this.last = t;
-    const nobody = ![...this.members.values()].some(m => !m.left && m.s);
-    if (this.state === 'loading') {
-      if (nobody) { if (!this.emptyAt) this.emptyAt = now(); if (now() - this.emptyAt > this.game.cfg.rejoinMax) return this.abort() } else this.emptyAt = 0;
-      this.maybeStart(); if (this.state === 'loading' && now() - this.created > this.game.cfg.loadMax) this.abort(); return;
+  /* ---------- ações do jogador ---------- */
+  const alive = () => G.active && !G.dead && !G.paused && me();
+  const canShoot = () => alive() && G.snap && G.snap.ph === 'live';
+  function reload() {
+    const e = me(); if (!alive() || G.rl || G.swT > .1) return;
+    const W = D.WEAPONS[e.w], res = G.priv ? G.priv.res[e.w] : -1;
+    if (G.ammo >= W.mag || res === 0) return;
+    G.sess.send({ t: 'reload' }); G.rl = W.rel; G.rlAt = clock(); SFX.reload(e.w);
+  }
+  function switchTo(k) {
+    const e = me(); if (!alive() || !e || k === e.w || !slots().includes(k)) return;
+    G.sess.send({ t: 'switch', w: k }); G.swAt = clock(); G.swT = .45; G.rl = 0;
+    setWeapon(k); G.ammo = (G.priv && G.priv.ammo[k]) ?? D.WEAPONS[k].mag; SFX.run('switch');
+  }
+  function cycle(dir) { const e = me(), list = slots(); if (!e || list.length < 2) return; switchTo(list[(list.indexOf(e.w) + dir + list.length) % list.length]) }
+  function buy(item) { if (G.active && G.sess) G.sess.send({ t: 'buy', item }) }
+  function emote(id) { const e = me(); if (!alive()) return; if (e.speed > 1) return toast('Pare para usar um emote'); Controls.release(); G.sess.send({ t: 'emote', e: id }); G.emoteCam = G.t + (id === 'danca' || id === 'flexao' ? 5 : 2.6) }
+  function emoji(id) { if (G.active && G.sess) G.sess.send({ t: 'emoji', e: id }) }
+  function inspect() { if (alive() && !G.rl) VM.inspect() }
+  function look(dx, dy) {
+    const e = me(); if (!e || !G.active || G.paused) return;
+    const k = .0028 * S.sens * (VM.aim > .5 ? S.aim * (e.w === 'awm' ? .45 : 1) : 1);
+    let yaw = -dx * k, pitch = -dy * k * (S.inv ? -1 : 1);
+    /* puxar contra o recuo gasta primeiro o próprio recuo: ao soltar o gatilho a mira fica onde você a deixou */
+    if (pitch < 0 && G.recTP > 0) { const c = Math.min(G.recTP, -pitch); G.recTP -= c; G.recP = Math.max(0, G.recP - c); pitch += c }
+    if (G.recTY && yaw * G.recTY < 0) { const c = Math.sign(yaw) * Math.min(Math.abs(yaw), Math.abs(G.recTY)); G.recTY += c; G.recY += c; yaw -= c }
+    e.yaw += yaw; e.pitch = clamp(e.pitch + pitch, -1.45, 1.45);
+    VM.lookDelta = [dx, dy]; G.lookDx += dx; G.lookDy += dy;
+  }
+
+  function myMuzzle() {
+    const e = me();
+    if (!e) return [0, 0, 0];
+    if (camera.position.distanceToSquared(new THREE.Vector3(e.x, D.eyeY(e), e.z)) > .5 && e.gun) { e.mesh.updateMatrixWorld(true); const v = e.gun.localToWorld(new THREE.Vector3().fromArray(e.gun.userData.muzzle)); return [v.x, v.y, v.z] }
+    const a = VM.aim, v = new THREE.Vector3((1 - a) * .13, -.09 + a * .05, -.85).applyQuaternion(camera.quaternion).add(camera.position);
+    return [v.x, v.y, v.z];
+  }
+  /* de onde e para onde sai o tiro: o que está no centro da tela, visto a partir dos olhos */
+  function aimDir(e) {
+    const yaw = e.yaw + G.recY, pitch = clamp(e.pitch + G.recP, -1.5, 1.5), f = fwd(yaw, pitch);
+    const c = camera.position, E = [e.x, D.eyeY(e), e.z];
+    if (Math.hypot(c.x - E[0], c.y - E[1], c.z - E[2]) < .25) return f;
+    const s0 = Math.max(0, (E[0] - c.x) * f[0] + (E[1] - c.y) * f[1] + (E[2] - c.z) * f[2]), o = [c.x + f[0] * s0, c.y + f[1] * s0, c.z + f[2] * s0];
+    let dist = G.world.wallDist(o[0], o[1], o[2], f[0], f[1], f[2], 120);
+    for (const v of G.ents.values()) { if (v === e || v.dead || (G.mode !== 'ffa' && v.team === e.team)) continue; const h = D.hitPlayer(v, o[0], o[1], o[2], f[0], f[1], f[2]); if (h && h.t < dist) dist = h.t }
+    const d = [o[0] + f[0] * dist - E[0], o[1] + f[1] * dist - E[1], o[2] + f[2] * dist - E[2]], l = Math.hypot(...d) || 1;
+    return d.map(x => x / l);
+  }
+  function shoot(e) {
+    const W = D.WEAPONS[e.w], t = clock();
+    if (G.rl) return;
+    if (G.ammo <= 0) { SFX.run('empty'); reload(); G.cool = .25; return }
+    sendState(e, true);
+    const d = aimDir(e);
+    G.sess.send({ t: 'fire', d: d.map(x => Math.round(x * 1e5) / 1e5), vt: Math.round(G.rt * 1000) / 1000 });
+    G.ammo--; G.cool = Math.max(G.cool, -.03) + W.rate / 1000;
+    G.shotN = t - G.shotAt < Math.max(.32, W.rate / 1000 + .12) ? G.shotN + 1 : 0; G.shotAt = t; G.emoteCam = 0;
+    const [up, side, cap, , pat] = W.rec, mod = (e.aim ? .75 : 1) * (e.crouch ? .8 : 1) * (e.airborne ? 1.5 : 1);
+    G.recTP = Math.min(cap, G.recTP + up * mod); G.recTY = clamp(G.recTY + side * pat[G.shotN % pat.length] * mod * 1.6, -cap, cap);
+    VM.fire(); SFX.shot(e.w, 0);
+    const c = myMuzzle(); if (VM.aim > .5 || S.fp) { const r = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion); FX.casing(c[0], c[1] - .03, c[2], r.x * 1.8, r.z * 1.8) }
+    if (G.ammo <= 0) setTimeout(() => reload(), 120);
+  }
+
+  let sent = '';
+  function sendState(e, force) {
+    const m = { t: 'st', x: Math.round(e.x * 1000) / 1000, y: Math.round(e.y * 1000) / 1000, z: Math.round(e.z * 1000) / 1000, yaw: Math.round((e.yaw + G.recY) * 1000) / 1000, pitch: Math.round((e.pitch + G.recP) * 1000) / 1000, vx: Math.round(e.vx * 100) / 100, vz: Math.round(e.vz * 100) / 100, c: e.crouch ? 1 : 0, a: e.aim ? 1 : 0, s: e.sprint ? 1 : 0, tp: G.tp };
+    G.sess.send(m);
+  }
+
+  /* ---------- quadro a quadro ---------- */
+  function updateMe(e, dt) {
+    const I = Controls.state, ph = G.snap ? G.snap.ph : 'load';
+    if (G.swT > 0) G.swT -= dt;
+    if (G.rl > 0) { G.rl = Math.max(0, G.rl - dt); if (!G.rl) { const W = D.WEAPONS[e.w], res = G.priv ? G.priv.res[e.w] : -1; G.ammo = res < 0 ? W.mag : Math.min(W.mag, G.ammo + res) } }
+    /* recuo: sobe rápido e volta quando o gatilho para */
+    const W = D.WEAPONS[e.w];
+    if (clock() - G.shotAt > W.rate / 1000 + .05) { const k = Math.min(1, W.rec[3] * dt); G.recTP -= G.recTP * k; G.recTY -= G.recTY * k }
+    G.recP += (G.recTP - G.recP) * Math.min(1, dt * 28); G.recY += (G.recTY - G.recY) * Math.min(1, dt * 28);
+    G.cool -= dt;
+    if (G.dead) return;
+    const frozen = cs() && ph === 'freeze';
+    e.crouch = I.crouch; e.aim = I.aim && !G.rl; e.sprint = (I.sprint || I.autoRun) && I.mz > .35 && !e.crouch && !e.aim;
+    let jump = I.jump; I.jump = false;
+    if (I.fire) e.sprint = false;
+    const was = e.airborne;
+    D.stepMove(G.world, e, frozen ? { mx: 0, mz: 0, jump: false } : { mx: I.mx, mz: I.mz, jump }, dt);
+    if (jump && !was && e.airborne) SFX.run('jump');
+    if (!e.airborne && e.speed > 2.6) { G.stepAcc += e.speed * dt; if (G.stepAcc > 2.2) { G.stepAcc = 0; SFX.run('step') } }
+    if (e.speed > 1) G.emoteCam = 0;
+    G.netAcc += dt;
+    if (G.netAcc >= (G.sess.kind === 'local' ? 0 : 1 / 30)) { G.netAcc = 0; sendState(e) }
+    if (I.fire && canShoot() && G.swT <= .06 && G.cool <= 0) shoot(e);
+  }
+
+  function interpolate(dt) {
+    const s = G.snap; if (!s) return;
+    const delay = G.sess.kind === 'local' ? 0 : G.sess.kind === 'host' ? .05 : G.sess.kind === 'guest' ? .1 : .11;
+    let a = s, b = s, k = 1;
+    G.rt = delay ? Math.min(s.now, clock() + G.offset - delay) : s.now;
+    if (delay) for (let i = G.buf.length - 1; i > 0; i--) if (G.buf[i - 1].now <= G.rt) { a = G.buf[i - 1]; b = G.buf[i]; k = clamp((G.rt - a.now) / (b.now - a.now || 1), 0, 1); break }
+    const prev = new Map(a.p.map(x => [x[0], x]));
+    for (const q of b.p) {
+      const e = G.ents.get(q[0]); if (!e) continue;
+      const p = prev.get(q[0]) || q, bits = q[6], emote = q[13] || null;
+      if (e.id === G.you) { e.emote = emote; e.reload = G.rl; continue }
+      const far = Math.hypot(q[1] - p[1], q[3] - p[3]) > 4;                    // renasceu: não desliza pelo mapa
+      e.x = far ? q[1] : mix(p[1], q[1], k); e.y = far ? q[2] : mix(p[2], q[2], k); e.z = far ? q[3] : mix(p[3], q[3], k);
+      e.yaw = angLerp(p[4], q[4], k); e.pitch = mix(p[5], q[5], k);
+      e.dead = !!(bits & 1); e.crouch = !!(bits & 2); e.aim = !!(bits & 4); e.airborne = !!(bits & 8);
+      if (q[7] !== e.gunKey && D.WEAPONS[q[7]]) { e.w = q[7]; setCharGun(e, q[7]) }
+      e.hp = q[8]; e.reload = q[9]; e.k = q[10]; e.d = q[11]; e.a = q[12]; e.emote = emote; e.speed = q[14];
     }
-    if (nobody) { if (!this.emptyAt) this.emptyAt = now(); if (now() - this.emptyAt > this.game.cfg.rejoinMax) return this.abort() } else this.emptyAt = 0;
-    this.match.step(dt);
-    if (++this.frame % 2 && this.match.ph !== 'done') return;
-    const ev = this.match.drain(), end = ev.find(e => e.t === 'end'), common = ev.filter(e => e.t !== 'end' && !e.to);
-    const snap = JSON.stringify(this.match.snapshot()), evs = JSON.stringify(common);
-    for (const m of this.members.values()) {
-      if (!m.s || !m.s.ws.open || !m.loaded) continue;
-      const mine = ev.filter(e => e.to === m.pid);
-      m.s.ws.send('{"type":"s","s":' + snap + ',"me":' + JSON.stringify(this.match.priv(m.pid)) + ',"ev":' + (mine.length ? JSON.stringify(common.concat(mine)) : evs) + '}');
-    }
-    if (end) this.finish(end.results);
   }
 
-  /* encerra e paga: só quem jogou até o fim recebe; quem sumiu de uma ranqueada leva a penalidade */
-  finish(res) {
-    if (this.state === 'done') return; this.state = 'done'; clearInterval(this.timer);
-    const byPid = new Map(res.players.map(p => [p.id, p]));
-    const members = [...this.members.values()], pub = Object.assign({}, res, { players: res.players.map(({ acc, ...p }) => Object.assign(p, { human: !!acc })) });
-    for (const m of members) {
-      if (m.left) continue;
-      this.game.byAcc.delete(m.acc.id);
-      const me = byPid.get(m.pid); if (!me) continue;
-      let reward = null, rank = null;
-      if (!m.s || me.gone) { if (this.mode === 'csrank') rank = eco.abandon(m.acc) }
-      else {
-        const sameNet = members.some(o => o !== m && !o.left && o.team !== m.team && o.ip === m.ip && !/^(::1|::ffff:127\.|127\.)/.test(m.ip || '127.'));
-        reward = eco.settle(m.acc, res, me, { sameNet }); rank = reward.rank;
+  function spectateList() {
+    const m = me(), all = [...G.ents.values()].filter(e => !e.dead && !e.dummy && e.id !== G.you);
+    const team = all.filter(e => G.mode !== 'ffa' && e.team === m.team);
+    return team.length ? team : cs() ? all : [];
+  }
+  function spectate(dir) {
+    const list = spectateList(); if (!list.length) return;
+    const i = list.findIndex(e => e.id === G.spec);
+    G.spec = list[(i + dir + list.length) % list.length].id;
+  }
+
+  function updateCamera(e, dt) {
+    let fov = 70;
+    if (G.dead) {
+      if (cs()) {
+        let t = G.ents.get(G.spec);
+        if (!t || t.dead) { const l = spectateList(); t = l[0]; G.spec = t && t.id }
+        HUD.spectate(t ? t.name + (t.bot ? ' (BOT)' : '') : null);
+        if (t) { thirdPerson(t.x, t.y + (t.crouch ? 1.12 : 1.62), t.z, t.yaw, t.pitch * .6, 3.1, .5, 1); setFov(70, dt); return }
       }
-      this.game.db.save(m.acc).then(
-        () => this.game.send(m.s, { type: 'result', results: pub, you: m.pid, reward, rank, profile: eco.view(m.acc) }),
-        () => this.game.send(m.s, { type: 'err', code: 'save', msg: 'Não foi possível salvar o resultado agora. Ele será reenviado ao armazenamento.' }));
+      const k = G.ents.get(G.killer && G.killer.id), a = k ? Math.atan2(-(k.x - e.x), -(k.z - e.z)) : e.yaw;
+      thirdPerson(e.x, e.y + 1.2, e.z, a, -.35, 3.4, 0, 1); setFov(70, dt); return;
     }
-    this.game.rooms.delete(this);
+    const aimA = VM.aim, a = aimA * aimA * (3 - 2 * aimA);
+    G.eye += ((e.crouch ? D.RULES.eyeCrouch : D.RULES.eye) - G.eye) * Math.min(1, dt * 14);
+    const yaw = e.yaw + G.recY, pitch = clamp(e.pitch + G.recP, -1.5, 1.5), showEmote = G.t < (G.emoteCam || 0);
+    const blend = showEmote ? 0 : S.fp ? 1 : a;
+    if (showEmote) thirdPerson(e.x, e.y + 1.25, e.z, yaw + Math.PI, -.08, 3.2, 0, 1);
+    else thirdPerson(e.x, e.y + G.eye, e.z, yaw, pitch, 2.5, .62, 1 - blend);
+    camera.rotation.set(showEmote ? -.08 : pitch, showEmote ? yaw + Math.PI : yaw, 0, 'YXZ');
+    if (G.shake > .01) { camera.position.x += rnd(-1, 1) * G.shake * .025; camera.position.y += rnd(-1, 1) * G.shake * .025; G.shake *= Math.max(0, 1 - dt * 8) }
+    const W = D.WEAPONS[e.w];
+    fov = mix(70, W.sight === 'scope' ? 20 : W.sight === 'dot' ? 48 : W.cat === 'pistol' ? 58 : 52, a) + (e.sprint && e.speed > 5 ? 5 : 0);
+    setFov(fov, dt);
+    e.mesh.visible = blend < .45;
   }
-  /* partida interrompida (ninguém voltou ou erro): sem prêmios; abandono da ranqueada é penalizado */
-  abort() {
-    if (this.state === 'done') return; const started = this.state === 'playing'; this.state = 'done'; clearInterval(this.timer);
-    for (const m of this.members.values()) {
-      if (m.left) continue;
-      this.game.byAcc.delete(m.acc.id);
-      if (!m.s && started && this.mode === 'csrank') { eco.abandon(m.acc); this.game.db.save(m.acc).catch(() => {}) }
-      this.game.send(m.s, { type: 'aborted', msg: 'A partida foi cancelada.' });
+  function setFov(f, dt) { if (Math.abs(camera.fov - f) > .05) { camera.fov += (f - camera.fov) * Math.min(1, dt * 16); camera.updateProjectionMatrix() } }
+  /* câmera atrás do ombro, puxada para a frente quando há parede (k: 0 = nos olhos, 1 = atrás) */
+  function thirdPerson(x, y, z, yaw, pitch, back, side, k) {
+    const f = fwd(yaw, pitch), rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    let ox = (-f[0] * back + rx * side) * k, oy = (-f[1] * back + .18) * k, oz = (-f[2] * back + rz * side) * k;
+    const l = Math.hypot(ox, oy, oz);
+    if (l > .01) { const d = G.world.wallDist(x, y, z, ox / l, oy / l, oz / l, l + .3), s = Math.max(0, Math.min(l, d - .25)) / l; ox *= s; oy *= s; oz *= s }
+    camera.position.set(x + ox, y + oy, z + oz); camera.rotation.set(pitch, yaw, 0, 'YXZ');
+  }
+
+  function frame(dt) {
+    if (!G.sess || !G.active) return;
+    G.t += dt;
+    G.sess.update(dt, G.paused);
+    if (!G.sess || !G.active) return;
+    const e = me(); if (!e) return;
+    if (!G.paused) updateMe(e, dt);
+    interpolate(dt);
+    const cx = camera.position.x, cz = camera.position.z, lod = Q().detail ? 38 : 26;
+    for (const v of G.ents.values()) {
+      animChar(v, dt, Math.hypot(v.x - cx, v.z - cz) > lod);
+      if (v.id !== G.you) v.mesh.visible = true;
+      const ally = v.id !== G.you && !v.dummy && !v.dead && G.mode !== 'ffa' && v.team === e.team;
+      if (ally && !v.mark) { v.mark = teamMark(v.team === 0 ? 0x2aa3ff : 0xff453a); v.mesh.add(v.mark) }
+      if (v.mark) v.mark.visible = ally;
+      if (ally) FX.tag(v.id, v.name, v.bot, v.team === 0 ? '#7cc8ff' : '#ff9a90', clamp(v.hp / D.RULES.hp * 100, 0, 100).toFixed(0));
     }
-    this.game.rooms.delete(this);
+    const I = Controls.state, W = D.WEAPONS[e.w];
+    VM.update(dt, { aim: !G.dead && I.aim, speed: G.dead ? 0 : e.speed, sprint: e.sprint, airborne: e.airborne, crouch: e.crouch, reload: G.rl, rel: W.rel, shells: W.mag - G.ammo, dx: G.lookDx || 0, dy: G.lookDy || 0 });
+    G.lookDx = G.lookDy = 0;
+    updateCamera(e, dt);
+    FX.update(dt, camera, G.ents, { me: G.you, team: G.mode === 'ffa' ? null : e.team, showTags: true, first: VM.aim > .5 || S.fp });
+    HUD.frame(dt);
   }
-  dispose() { clearInterval(this.timer); this.state = 'done' }
-}
-module.exports = { Game, Room };
+
+  const vmVisible = () => {
+    const e = me(); if (!G.active || !e || G.dead || G.t < (G.emoteCam || 0)) return false;
+    if (e.w === 'awm' && VM.aim > .82) return false;
+    return S.fp || VM.aim > .12;
+  };
+  const scoped = () => { const e = me(); return !!(G.active && e && !G.dead && e.w === 'awm' && VM.aim > .82) };
+
+  function render() {
+    renderer.render(scene, camera);
+    if (vmVisible()) VM.render(renderer, scene.environment);
+  }
+
+  /* ---------- fim e saída ---------- */
+  function finish(data) {
+    const info = { mode: G.mode, map: G.map, you: data.you || G.you };
+    const winners = podiumList(data.results, info.you);
+    G.active = false; G.sess = null; Controls.release(); HUD.hide(); FX.clear(); SFX.inMatch = false;
+    podium(winners, data.results, info.you);
+    UI.results(data, info);
+  }
+  function podiumList(res, you) {
+    const list = res.players.slice().sort((a, b) => b.k - a.k || b.dmg - a.dmg);
+    if (res.mode === 'ffa') return list.slice(0, 3);
+    const team = res.winner === 0 || res.winner === 1 ? res.winner : list[0] && list[0].team;
+    return list.filter(p => p.team === team).slice(0, 4);
+  }
+  /* os vencedores comemoram na própria base (quem perdeu vê o próprio time cabisbaixo) */
+  function podium(list, res, you) {
+    clearEnts(); G.podium = [];
+    const cz = D.isCS(res.mode) ? -27 : 24, mine = res.players.find(p => p.id === you);
+    list.forEach((p, i) => {
+      const e = { id: 'pod' + i, x: [0, -1.25, 1.25, -2.5][i], y: 0, z: cz + [0, .5, .5, 1][i], yaw: 0, pitch: 0, speed: 0, w: p.w || 'ak47', look: p.look || {}, skins: {}, dead: false, reload: 0, emote: i === 0 ? 'comemorar' : i === 1 ? 'palmas' : i === 2 ? 'continencia' : 'joinha', name: p.name };
+      e.y = G.world.groundAt(e.x, e.z, 0); e.mesh = createChar(e.look, res.mode === 'ffa' ? null : p.team); scene.add(e.mesh); setCharGun(e, e.w); e.yaw = Math.PI; G.podium.push(e);
+    });
+    G.podiumAt = { z: cz };
+  }
+  function clearPodium() { if (G.podium) for (const e of G.podium) scene.remove(e.mesh); G.podium = null }
+  function renderPodium(dt) {
+    const z = G.podiumAt.z, a = innerWidth / innerHeight;
+    for (const e of G.podium) animChar(e, dt);
+    camera.fov = 52; camera.updateProjectionMatrix();
+    const d = a > 1.2 ? 4.4 : 7;
+    camera.position.set(0, 1.45, z + d); camera.rotation.set(-.07, 0, 0);
+    if (a > 1.2) camera.position.x = Math.tan(26 * Math.PI / 180) * a * d * .46;
+    syncSky(camera); renderer.render(scene, camera);
+  }
+
+  function leave(silent) {
+    const s = G.sess; G.sess = null; G.active = false; G.loading = false; G.paused = false;
+    if (s) { s.on = {}; if (!silent || !s.done) s.leave() }
+    clearPodium(); clearEnts(); FX.clear(); SFX.inMatch = false; HUD.hide();
+  }
+
+  return { join, frame, render, leave, reload, switchTo, cycle, buy, emote, emoji, inspect, look, spectate, slots, ownedWeapons, me, scoped, renderPodium, clearPodium, get cs() { return cs() } };
+})();
