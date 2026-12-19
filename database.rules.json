@@ -1,0 +1,70 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "rooms": {
+      "$code": {
+        ".validate": "$code.matches(/^[A-Z0-9]{6}$/)",
+        ".write": "auth != null && !newData.exists() && data.child('host/uid').val() === auth.uid",
+
+        "host": {
+          ".read": "auth != null",
+          ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid) || data.child('uid').val() === auth.uid)",
+          ".validate": "newData.hasChildren(['uid', 't']) && newData.child('uid').val() === auth.uid",
+          "uid": { ".validate": "newData.isString()" },
+          "t": { ".validate": "newData.isNumber()" },
+          "$other": { ".validate": false }
+        },
+
+        "conns": {
+          ".read": "auth != null && root.child('rooms/' + $code + '/host/uid').val() === auth.uid",
+          ".write": "auth != null && root.child('rooms/' + $code + '/host/uid').val() === auth.uid",
+          "$cid": {
+            ".read": "auth != null && data.child('uid').val() === auth.uid",
+            ".write": "auth != null && root.child('rooms/' + $code + '/host').exists() && ((!data.exists() && newData.child('uid').val() === auth.uid) || data.child('uid').val() === auth.uid)",
+            ".validate": "newData.hasChildren(['uid', 't']) && newData.child('uid').isString() && newData.child('uid').val().length < 40",
+            "uid": { ".validate": "newData.isString()" },
+            "t": { ".validate": "newData.isNumber()" },
+            "ack": { ".validate": "newData.isBoolean()" },
+            "$other": { ".validate": false }
+          }
+        },
+
+        "msg": {
+          "$cid": {
+            ".read": "auth != null && (root.child('rooms/' + $code + '/conns/' + $cid + '/uid').val() === auth.uid || root.child('rooms/' + $code + '/host/uid').val() === auth.uid)",
+            ".write": "auth != null && (root.child('rooms/' + $code + '/conns/' + $cid + '/uid').val() === auth.uid || root.child('rooms/' + $code + '/host/uid').val() === auth.uid)",
+            "$dir": {
+              ".validate": "$dir === 'up' || $dir === 'dn'",
+              "$key": {
+                ".validate": "newData.hasChildren(['n', 'd']) && newData.child('n').isNumber() && newData.child('d').isString() && newData.child('d').val().length < 30000",
+                "n": { ".validate": "newData.isNumber()" },
+                "d": { ".validate": "newData.isString()" },
+                "$other": { ".validate": false }
+              }
+            }
+          }
+        }
+      }
+    },
+
+    "mm": {
+      "$mode": {
+        ".validate": "$mode === 'cs'",
+        ".read": "auth != null",
+        "$uid": {
+          ".write": "auth != null && $uid === auth.uid",
+          ".validate": "newData.hasChildren(['t', 'hb', 'name'])",
+          "t": { ".validate": "newData.isNumber()" },
+          "hb": { ".validate": "newData.isNumber()" },
+          "name": { ".validate": "newData.isString() && newData.val().length <= 14" },
+          "room": { ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9]{6}$/)" },
+          "open": { ".validate": "newData.isBoolean()" },
+          "n": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 8" },
+          "$other": { ".validate": false }
+        }
+      }
+    }
+  }
+}
