@@ -1,0 +1,16 @@
+MÚSICA DO JOGO — "Ticket to the Rome"
+
+O jogo NÃO inclui essa gravação. Para ela tocar para todos os jogadores:
+
+1. Tenha autorização de uso da gravação (licença, compra com direito de uso ou permissão do autor).
+2. Coloque o arquivo AQUI, com um destes nomes:
+      ticket-to-the-rome.mp3   (ou .m4a / .ogg / .wav)
+3. Reinicie o servidor (ou só recarregue o jogo; a pasta é lida a cada acesso).
+
+O jogo sempre começa a música em 1:40 (e volta para 1:40 quando a faixa termina).
+Se o arquivo tiver menos de 1:48 de duração, toca do início.
+
+Outra opção: cada jogador pode escolher o próprio arquivo em Configurações > Áudio > Arquivo de música
+(fica guardado só no aparelho dele). O arquivo do jogador tem prioridade sobre o do servidor.
+
+A pasta pode ficar em outro lugar com a variável de ambiente MUSIC_DIR.
