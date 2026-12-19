@@ -1,0 +1,336 @@
+<canvas id="c"></canvas>
+<div id="dmgLayer"></div>
+<div id="tagLayer"></div>
+
+<!-- ============ PARTIDA ============ -->
+<div id="hud" class="hide">
+  <div id="topbar"><b id="hMode"></b><span id="hScore"></span><span id="hTime"></span></div>
+
+  <div id="csTop">
+    <div class="tm a"><span id="teamA" class="tl">ALIADOS</span><b id="scA">0</b><span id="pipsA" class="pips"></span></div>
+    <div class="mid"><span id="csClock">0:00</span><span id="csRound">RODADA 1</span></div>
+    <div class="tm b"><b id="scB">0</b><span id="teamB" class="tl">INIMIGOS</span><span id="pipsB" class="pips"></span></div>
+  </div>
+  <ul id="csTeam"></ul>
+  <canvas id="mini" width="128" height="128"></canvas>
+  <ul id="feed"></ul>
+
+  <div id="banner"></div>
+  <div id="killpop"></div>
+  <div id="hitmark"><i></i><i></i><i></i><i></i></div>
+  <div id="cross"></div>
+  <div id="perf" class="hide"></div>
+  <div id="hurt"></div>
+  <div id="lowhp"></div>
+  <div id="dmgDir"><i></i></div>
+  <div id="dead"></div>
+  <div id="spec" class="hide"><button id="specPrev" data-icon="prev" class="ico" aria-label="Anterior"></button><span id="specName"></span><button id="specNext" data-icon="next" class="ico" aria-label="Próximo"></button></div>
+
+  <div id="vitals" data-lv="ok">
+    <div class="vrow hp"><span class="vic" data-icon="heart"></span>
+      <span class="vbar"><i id="hpGhost"></i><i id="hpFill"></i></span><b id="hpNum">200</b><em class="regenTag">REGEN</em></div>
+    <div class="vrow vest" id="vestRow"><span class="vic" data-icon="vest"></span><span class="vbar thin"><i id="vestFill"></i></span><b id="vestNum">0</b></div>
+    <div class="vhelm none" id="helmInd"><span class="vic" data-icon="helmet"></span><b id="helmNum">—</b></div>
+  </div>
+
+  <div id="wInfo"><span id="wIcon"></span><b id="wName"></b></div>
+  <div id="ammoBox"><b id="ammoNum">0</b><span id="ammoRes">/ 0</span><span class="rlbar"><i id="rlFill"></i></span></div>
+  <div id="money" class="hide">$ 0</div>
+
+  <button id="pauseBtn" data-icon="gear" class="ico" aria-label="Pausa"></button>
+
+  <button class="hbtn" data-id="joy" id="joy" aria-label="Mover"><i></i></button>
+  <button class="hbtn" data-id="fire" data-icon="fire" aria-label="Atirar"></button>
+  <button class="hbtn" data-id="aim" data-icon="aim" aria-label="Mirar"></button>
+  <button class="hbtn" data-id="reload" data-icon="reload" aria-label="Recarregar"></button>
+  <button class="hbtn" data-id="jump" data-icon="jump" aria-label="Pular"></button>
+  <button class="hbtn" data-id="crouch" data-icon="crouch" aria-label="Agachar"></button>
+  <button class="hbtn" data-id="sprint" data-icon="sprint" aria-label="Correr"></button>
+  <button class="hbtn" data-id="swap" data-icon="swap" aria-label="Trocar arma"></button>
+  <button class="hbtn" data-id="bag" data-icon="cart" aria-label="Loja / armas"></button>
+  <button class="hbtn" data-id="map" data-icon="map" aria-label="Mapa"></button>
+  <button class="hbtn" data-id="emote" data-icon="smile" aria-label="Reações"></button>
+  <button class="hbtn" data-id="nade" data-icon="nade" aria-label="Granada"><b id="nadeN" class="nbadge"></b></button>
+
+  <div id="buyPanel" class="pop hide">
+    <div class="phead"><b>LOJA DA RODADA</b><span id="buyMoney">$ 0</span><span id="buyTime" class="tm"></span><button id="buyClose" data-icon="close" class="ico" aria-label="Fechar"></button></div>
+    <p class="note">Dinheiro desta partida (não é o da sua conta). A compra fecha quando a rodada começa.</p>
+    <div id="buyList"></div>
+  </div>
+  <div id="swapPanel" class="pop hide">
+    <div class="phead"><b>ARMAS</b><button id="swapClose" data-icon="close" class="ico" aria-label="Fechar"></button></div>
+    <div id="swapList" class="buyrow"></div>
+  </div>
+  <div id="wheel" class="pop hide">
+    <div class="phead"><b>REAÇÕES</b><button id="wheelClose" data-icon="close" class="ico" aria-label="Fechar"></button></div>
+    <div id="wheelEmoji" class="wgrid"></div>
+    <h4>Emotes</h4>
+    <div id="wheelEmote" class="wgrid"></div>
+  </div>
+</div>
+
+<div id="scope" class="hide"><i></i><i></i></div>
+
+<div id="editor" class="hide">
+  <div class="erow">
+    <b>EDITAR HUD</b>
+    <span class="seg" id="eLay"><button data-l="A">Layout 1</button><button data-l="B">Layout 2</button><button data-l="C">Layout 3</button></span>
+    <button id="eFold" class="sm">Esconder painel</button>
+  </div>
+  <div class="erow body">
+    <span id="eName" class="ename">—</span>
+    <label>Tamanho <input id="eSize" type="range" min=".6" max="1.8" step=".05"></label>
+    <label>Transparência <input id="eOp" type="range" min=".2" max="1" step=".05"></label>
+    <label class="chk"><input id="eHide" type="checkbox"> Ocultar</label>
+    <button id="eReset" class="sm">Restaurar botão</button>
+    <button id="eResetAll" class="sm">Restaurar tudo</button>
+    <button id="eCancel" class="sm">Cancelar</button>
+    <button id="eSave" class="pri sm">Salvar</button>
+  </div>
+</div>
+
+<section id="splash" class="scr center">
+  <div class="spchips"><span class="chip" id="spPing"><i class="dot"></i>PING: —</span><span class="chip" id="spReg">SERVIDOR: —</span></div>
+  <div class="sploc">
+    <h1 class="logo big">DML<b>CROSSFIRE</b></h1>
+    <div class="ribbon"><b id="spTitle">ENTRANDO NO JOGO...</b></div>
+    <div class="tipcard"><span data-icon="target" class="ti"></span><span><b>DICA:</b> <span id="spTip"></span></span></div>
+    <div class="ldrow"><span id="spStat">INICIANDO...</span><b id="spPct">0%</b></div>
+    <div class="ldbar"><i id="spBar"></i></div>
+  </div>
+  <small class="spl">VERSÃO 1.1.0 • DML</small><small class="spr" id="spConn">CONEXÃO: —</small>
+</section>
+
+<!-- ============ CONTA ============ -->
+<section id="login" class="scr hide">
+  <div class="spchips"><span class="chip">PT-BR</span><span class="chip" id="lgNet"><i class="dot"></i><span id="lgNetTxt">Verificando…</span></span></div>
+  <div class="lgmid"><h1 class="logo big">DML<b>CROSSFIRE</b></h1></div>
+  <div class="lgbot">
+    <p id="lgErr" class="notice bad hide"></p>
+    <div class="lgbtns">
+      <button id="lgGuest" class="gold"><span data-icon="soldier"></span>ENTRAR COMO CONVIDADO</button>
+      <button id="lgGoogle" class="gbtn"><span class="gmark">G</span>ENTRAR COM GOOGLE</button>
+    </div>
+    <label class="chk terms"><input id="lgTerms" type="checkbox"> <span>Li e concordo com os <button class="link" data-act="terms">Termos de Serviço</button> e a <button class="link" data-act="privacy">Política de Privacidade</button></span></label>
+    <details class="lgmore"><summary>Outras opções</summary>
+      <div class="lgbox">
+        <input id="rUser" placeholder="Usuário (conta com senha)" autocomplete="username" maxlength="20">
+        <input id="rPass" type="password" placeholder="Senha" autocomplete="current-password" maxlength="64">
+        <button id="rLogin">Entrar com usuário e senha</button>
+        <button id="rSkip" class="link">Jogar sem servidor (só offline)</button>
+      </div>
+    </details>
+    <small class="lgver">VERSÃO 1.1.0 • DML: CROSSFIRE</small>
+  </div>
+</section>
+
+<!-- ============ LOBBY ============ -->
+<section id="menu" class="scr hide lobby">
+  <header class="ltop">
+    <button id="mProfile" class="pbtn" aria-label="Perfil"><span id="mAvatar" class="avwrap"></span><i id="mLv" class="lvtag">Lv. 1</i></button>
+    <div class="pmeta"><b id="mName"></b><span id="mXp" class="xpbar"></span></div>
+    <div id="mRankChip" class="rkchip"></div>
+    <div id="mSlots" class="slots"></div>
+    <button id="mFriends" class="sqbtn" aria-label="Amigos" title="AMIGOS"><span data-icon="users"></span><i id="mFrBadge" class="badge hide"></i></button>
+    <div class="grow"></div>
+    <div class="gwallet" data-wallet></div>
+  </header>
+  <nav class="lmenu">
+    <button data-go="modes" class="lm"><span data-icon="users"></span><b>MULTIPLAYER</b></button>
+    <button data-go="style" class="lm"><span data-icon="shirt"></span><b>ESTILO</b></button>
+    <button data-go="weapons" class="lm"><span data-icon="ak47"></span><b>ARMAS</b></button>
+    <button data-go="shop" class="lm"><span data-icon="cart"></span><b>LOJA</b></button>
+    <button data-go="royale" class="lm"><span data-icon="gem"></span><b>SORTE ROYALE</b><i id="mRyBadge" class="dotb hide"></i></button>
+    <div class="lmini">
+      <button data-go="missions" data-icon="target" class="mini2" title="Missões"><i id="mMisBadge" class="badge hide"></i></button>
+      <button data-go="history" data-icon="history" class="mini2" title="Histórico"></button>
+      <button data-go="ranks" data-icon="star" class="mini2" title="Patentes"></button>
+    </div>
+  </nav>
+  <aside class="lplay">
+    <div id="mSizes" class="sizes"></div>
+    <div class="modecard"><b id="mModeName"></b><small id="mModeSub"></small>
+      <div id="mChips" class="chips3"></div></div>
+    <button id="mPlay" class="gold big">JOGAR</button>
+  </aside>
+  <p id="mNotice" class="notice hide"></p>
+</section>
+
+<section id="modes" class="scr hide gscr">
+  <header class="gtop"><button class="backbtn" data-go="menu"><span data-icon="prev"></span>VOLTAR</button><div class="gtitle"><h2>ESCOLHER MODO</h2><small>DML: CROSSFIRE</small></div><div class="grow"></div><div class="gwallet" data-wallet></div></header>
+  <div id="mdTabs" class="mtabs"></div>
+  <div id="mdCards" class="mcards"></div>
+  <footer class="mdfoot"><div class="mdsel"><small>MODO SELECIONADO:</small><b id="mdSel"></b></div><div id="mdSizes" class="sizes"></div><button id="mdOk" class="gold big">CONFIRMAR</button></footer>
+</section>
+
+<!-- ============ FILA ============ -->
+<section id="queue" class="scr hide center">
+  <div class="card-box">
+    <h1 class="logo sm">DML<b>CROSSFIRE</b></h1>
+    <h2 id="qTitle">CS NORMAL</h2>
+    <div class="radar"><i></i></div>
+    <div class="qtime" id="qTime">0 s</div>
+    <p id="qCount"></p>
+    <p id="qHint" class="note"></p>
+    <button id="qCancel">Cancelar</button>
+  </div>
+</section>
+
+<!-- ============ CARREGAMENTO ============ -->
+<section id="loading" class="scr hide">
+  <div class="ldart"><img id="ldSoldier" alt=""></div>
+  <div class="ldmain">
+    <h1 class="logo sm">DML<b>CROSSFIRE</b></h1>
+    <small id="ldMode" class="tag"></small>
+    <h2 id="ldName"></h2>
+    <p id="ldDesc" class="note"></p>
+    <canvas id="ldPrev" width="480" height="270"></canvas>
+    <div id="ldTeams"></div>
+    <div class="ldtip"><span data-icon="target" class="ti"></span><span id="ldTip"></span></div>
+    <div class="ldbar"><i id="ldBar"></i></div>
+    <div class="ldrow"><span id="ldStat"></span><b id="ldPct">0%</b></div>
+    <small id="ldPlayers" class="note"></small>
+  </div>
+</section>
+
+<!-- ============ LOJA ============ -->
+<section id="shop" class="scr hide panelscr">
+  <header class="phd"><button data-go="menu" data-icon="prev" class="ico" aria-label="Voltar"></button><h2 id="shopTitle">LOJA</h2><div id="shopWallet" class="wallet"></div></header>
+  <div id="shopTabs" class="tabs"></div>
+  <div class="shopbody">
+    <div id="shopGrid" class="grid"></div>
+    <aside class="shopside">
+      <div id="shopView" class="view"></div>
+      <div id="shopInfo" class="info"></div>
+    </aside>
+  </div>
+</section>
+
+
+
+<section id="profile" class="scr hide gscr prof">
+  <header class="gtop"><button class="backbtn" data-go="menu"><span data-icon="prev"></span>VOLTAR</button><div class="grow"></div></header>
+  <div class="pfwrap">
+    <div class="pfleft"><h2 id="pfNick"></h2><div class="pflv">Nível <b id="pfLv">1</b><span class="grow"></span><span id="pfXpTxt"></span></div><span id="pfXpBar" class="xpbar wide"></span><div id="profView" class="view tall"></div></div>
+    <div class="pfright">
+      <div id="pfHead" class="pfhead"></div>
+      <div id="pfTabs" class="ptabs"></div>
+      <div id="pfBody" class="pfbody"></div>
+    </div>
+  </div>
+</section>
+
+<section id="friends" class="scr hide gscr ">
+  <header class="gtop"><button class="backbtn" data-go="menu"><span data-icon="prev"></span>VOLTAR</button><div class="gtitle"><h2>AMIGOS</h2><small>DML: CROSSFIRE</small></div><div class="grow"></div><div class="gwallet" data-wallet></div></header>
+  <div class="gbody"><nav id="frTabs" class="vtabs"></nav><div id="frPanel" class="gpanel"></div></div>
+</section>
+<section id="party" class="scr hide gscr ">
+  <header class="gtop"><button class="backbtn" data-go="menu"><span data-icon="prev"></span>VOLTAR</button><div class="gtitle"><h2>GRUPO</h2><small>DML: CROSSFIRE</small></div><div class="grow"></div><div class="gwallet" data-wallet></div></header>
+  <div class="gbody col"><div id="ptCards" class="ptcards"></div>
+    <div class="ptfoot"><div id="ptSizes" class="sizes"></div><div id="ptModes" class="chips3"></div><div class="grow"></div><button id="ptLeave">SAIR DO GRUPO</button><button id="ptInvite">CONVIDAR AMIGO</button><button id="ptPlay" class="gold">INICIAR BUSCA</button></div>
+    <p id="ptNote" class="note"></p></div>
+</section>
+<section id="royale" class="scr hide gscr ">
+  <header class="gtop"><button class="backbtn" data-go="menu"><span data-icon="prev"></span>VOLTAR</button><div class="gtitle"><h2>SORTE ROYALE</h2><small>DML: CROSSFIRE</small></div><div class="grow"></div><div class="gwallet" data-wallet></div></header>
+  <div class="gbody ry"><nav id="ryTabs" class="vtabs"></nav>
+    <div class="rymid"><div id="ryWheelBox" class="wheelbox"></div><small id="ryInfo" class="note"></small></div>
+    <div class="ryright">
+      <div class="prizeb"><small>PRÊMIO PRINCIPAL</small><b id="ryMain"></b><div id="ryMainItems" class="rythumbs"></div></div>
+      <div class="luck"><span>SORTE</span><b id="ryLuckN">0 / 100</b><span class="pbar"><i id="ryLuck"></i></span><small id="ryLuckHint"></small></div>
+      <div id="ryGrid" class="prizegrid"></div>
+      <div class="rybuy"><button id="ryOne" class="gold"></button><button id="ryTen" class="gold"></button></div>
+      <label class="chk"><input id="ryVoucher" type="checkbox"> <span id="ryVchTxt">Pagar com voucher</span></label>
+      <div class="row"><button id="ryHist">HISTÓRICO</button><button id="ryDaily">VOUCHERS DIÁRIOS</button></div>
+    </div></div>
+  <div id="ryRes" class="hide"></div>
+</section>
+<section id="missions" class="scr hide panelscr">
+  <header class="phd"><button data-go="menu" data-icon="prev" class="ico" aria-label="Voltar"></button><h2>MISSÕES</h2></header>
+  <div class="listwrap"><div id="msList"></div><p id="msNote" class="note"></p></div>
+</section>
+
+<section id="history" class="scr hide panelscr">
+  <header class="phd"><button data-go="menu" data-icon="prev" class="ico" aria-label="Voltar"></button><h2>HISTÓRICO</h2></header>
+  <div class="listwrap"><ul id="hsList" class="hist"></ul></div>
+</section>
+
+<section id="ranks" class="scr hide panelscr">
+  <header class="phd"><button data-go="menu" data-icon="prev" class="ico" aria-label="Voltar"></button><h2>PATENTES</h2></header>
+  <div class="listwrap"><div id="rkNow" class="rankcard big"></div><ul id="rkList" class="ranklist"></ul>
+    <p class="note">Os pontos (PR) só mudam no CS Rank. O CS Normal não mexe na patente. Ganhos diminuem e perdas aumentam a partir do Ruby.</p></div>
+</section>
+
+<!-- ============ CONFIGURAÇÕES ============ -->
+<section id="settings" class="scr hide gscr ">
+  <header class="gtop"><button class="backbtn" data-go="back-settings"><span data-icon="prev"></span>VOLTAR</button><div class="gtitle"><h2>CONFIGURAÇÕES</h2><small>DML: CROSSFIRE</small></div><div class="grow"></div><div class="gwallet" data-wallet></div></header>
+  <div class="gbody"><nav id="stTabs" class="vtabs"></nav><div id="stBody" class="gpanel setp"></div></div>
+  <footer class="stfoot"><button id="stDefault">PADRÃO</button><button id="stSave" class="gold">SALVAR</button></footer>
+</section>
+
+<!-- ============ OFFLINE E SALAS ============ -->
+<section id="offline" class="scr hide panelscr">
+  <header class="phd"><button data-go="menu" data-icon="prev" class="ico" aria-label="Voltar"></button><h2>OFFLINE</h2></header>
+  <div class="listwrap form">
+    <label>Modo <select id="offMode"><option value="ffa">Cada um por si</option><option value="tdm">Equipe contra bots</option><option value="survival">Sobrevivência</option><option value="train">Treinamento (alvos)</option><option value="cstrain">Treino CS 4x4 (com economia)</option></select></label>
+    <label>Dificuldade dos bots <select id="offDiff"><option value="0">Fácil</option><option value="1" selected>Normal</option><option value="2">Difícil</option><option value="3">Veterano</option></select></label>
+    <label>Mapa <select id="offMap"></select></label>
+    <label id="offBotsRow">Bots <input id="offBots" type="number" min="1" max="11" value="5"></label>
+    <label id="offLimitRow">Limite de abates <input id="offLimit" type="number" min="3" max="100" value="15"></label>
+    <p id="offNote" class="note"></p>
+    <button id="offGo" class="pri big">Jogar</button>
+  </div>
+</section>
+
+<section id="rooms" class="scr hide panelscr">
+  <header class="phd"><button data-go="menu" data-icon="prev" class="ico" aria-label="Voltar"></button><h2>SALAS PRIVADAS</h2></header>
+  <div class="listwrap form">
+    <p class="note">Para jogar com amigos por código, pelo Firebase. Não valem dinheiro nem pontos: moedas e patente só vêm das partidas do servidor.</p>
+    <label>Modo <select id="rmMode"><option value="ffa">Cada um por si</option><option value="tdm">Mata-mata em equipe</option><option value="duel">Duelo 1v1</option><option value="cs">CS 4 contra 4</option></select></label>
+    <label>Mapa <select id="rmMap"></select></label>
+    <label id="rmLimitRow">Limite de abates <input id="rmLimit" type="number" min="3" max="100" value="20"></label>
+    <label class="chk"><input id="rmBots" type="checkbox"> Completar vagas com bots</label>
+    <label id="rmFriendlyRow" class="chk"><input id="rmFriendly" type="checkbox"> Amistoso (CS com menos de 8)</label>
+    <button id="rmCreate" class="pri">Criar sala</button>
+    <h3>Entrar com código</h3>
+    <span class="row"><input id="rmCode" maxlength="6" placeholder="CÓDIGO" autocomplete="off"><button id="rmJoin">Entrar</button></span>
+    <p id="rmErr" class="err"></p>
+  </div>
+</section>
+
+<section id="room" class="scr hide panelscr">
+  <header class="phd"><h2>SALA <span id="roomCode" class="code"></span></h2></header>
+  <div class="listwrap">
+    <p id="roomInfo" class="note"></p>
+    <div id="roomList" class="rooms"></div>
+    <p id="roomWait" class="note"></p>
+    <div class="row"><button id="roomSwap">Trocar de equipe</button><button id="roomStart" class="pri hide">Iniciar</button><button id="roomLeave">Sair</button></div>
+  </div>
+</section>
+
+<!-- ============ RESULTADO / PAUSA ============ -->
+<section id="results" class="scr hide">
+  <div class="resbox">
+    <h1 id="eTitle">VITÓRIA</h1>
+    <div id="eScore"></div>
+    <small id="eSub" class="note"></small>
+    <table id="eTable"></table>
+    <div id="eRewards"></div>
+    <button id="eOk" class="pri big">Continuar</button>
+  </div>
+</section>
+
+<section id="pause" class="scr hide center">
+  <div class="card-box">
+    <h2>PAUSA</h2>
+    <p id="pNote" class="note"></p>
+    <button id="pResume" class="pri big">Continuar</button>
+    <button data-go="settings">Configurações</button>
+    <button id="pQuit">Sair da partida</button>
+  </div>
+</section>
+
+<div id="invPop" class="hide"></div>
+<div id="modal" class="hide"><div class="mbox"><h3 id="mTitle"></h3><div id="mBody"></div><div id="mBtns" class="mbtns"></div></div></div>
+<div id="rot" class="hide"><div><div class="rotic"></div><b>GIRE O APARELHO</b><small>O DML: CROSSFIRE é jogado na horizontal.</small></div></div>
+<div id="toast"></div>
+<input type="file" id="musFile" accept="audio/*,.mp3,.m4a,.ogg,.wav,.opus,.aac,.flac" class="hide">
