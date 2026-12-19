@@ -1,0 +1,18 @@
+# Modelo para o Render (render.com): New + > Blueprint, apontando para este repositório.
+services:
+  - type: web
+    name: dml-crossfire
+    runtime: node
+    plan: free
+    buildCommand: node tools/build.js
+    startCommand: node server/index.js
+    healthCheckPath: /health
+    envVars:
+      # Plano grátis apaga o disco a cada reinício: sem Redis, as contas somem.
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
+      # Projeto Firebase cujos tokens do Google o servidor aceita (padrão: dmlgoog).
+      - key: FIREBASE_AUTH_PROJECT
+        value: dmlgoog

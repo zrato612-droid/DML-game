@@ -1,0 +1,15 @@
+{
+  "name": "dml-crossfire",
+  "version": "1.0.0",
+  "description": "DML: CROSSFIRE — FPS 3D tático para navegador (cliente + servidor de contas, loja, matchmaking e rank)",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "build": "node tools/build.js",
+    "test": "node tests/core.sim.js && node tests/nade.test.js && node tests/bots.test.js && node tests/manifest.test.js && node tests/server.e2e.js && node tests/rules.test.js && node tests/google.test.js && node tests/social.test.js"
+  }
+}
