@@ -37,9 +37,8 @@ const Net = (() => {
     }
   }
   const register = async name => { const r = await api('POST', '/api/register', { name }); setToken(r.token); setProfile(r.profile); return r };
-  /* Google: o navegador só entrega o token; o servidor confere com o Google e decide quem é o jogador */
-  const google = async idToken => { const r = await api('POST', '/api/google', { idToken }); setToken(r.token); setProfile(r.profile); drop(); return r };
-  const linkGoogle = idToken => api('POST', '/api/google/link', { idToken });
+  /* Google: o servidor fala com o Google (veja gauth.js); aqui só se adota a sessão que ele entrega */
+  const adopt = r => { setToken(r.token); setProfile(r.profile); drop(); return r };
   const login = async (user, pass) => { const r = await api('POST', '/api/login', { user, pass }); setToken(r.token); setProfile(r.profile); drop(); return r };
   const logout = () => { drop(); setToken(null); profile = null; SV('profile', null) };
   /* convidado: conta de verdade no servidor (ID próprio e progresso salvos), só que sem Google. O nome é provisório e pode ser trocado de graça uma vez. */
@@ -93,12 +92,13 @@ const Net = (() => {
   function drop() { wantOpen = false; clearInterval(ping); if (ws) { const s = ws; ws = null; s.onclose = null; s.close() } wsReady = null }
 
   return {
-    api, boot, register, guest, login, google, linkGoogle, logout, buy, base,
+    api, boot, register, guest, login, adopt, logout, buy, base,
     on: f => { subs.add(f); return () => subs.delete(f) },
     onProfile: f => { profSubs.add(f); return () => profSubs.delete(f) },
     /* tempo de ida e volta até o servidor, em ms (-1 se não respondeu) */
     async pingMs() { const t = performance.now(); try { await api('GET', '/health', null, 4000); return Math.round(performance.now() - t) } catch (e) { return -1 } },
     social: () => api('GET', '/api/social'),
+    ice: () => api('GET', '/api/ice'),
     friend: (what, dml) => api('POST', '/api/friend/' + what, { dml }),
     search: q => api('POST', '/api/friend/search', { q }),
     setProfile: (av, bn) => api('POST', '/api/profile', { av, bn }),
@@ -109,6 +109,17 @@ const Net = (() => {
       try { return await api('POST', '/api/royale/spin', body, 12000) }
       catch (e) { if (!e.offline) throw e; await sleep(1500); return api('POST', '/api/royale/spin', body, 12000) }
     },
+    async incub(ten, pay) {
+      const body = { ten, pay, reqId: uid() };
+      try { return await api('POST', '/api/incub/draw', body, 12000) }
+      catch (e) { if (!e.offline) throw e; await sleep(1500); return api('POST', '/api/incub/draw', body, 12000) }
+    },
+    async exchange(item) {
+      const body = { item, reqId: uid() };
+      try { return await api('POST', '/api/incub/exchange', body, 12000) }
+      catch (e) { if (!e.offline) throw e; await sleep(1500); return api('POST', '/api/incub/exchange', body, 12000) }
+    },
+    incubHistory: () => api('GET', '/api/incub/history'),
     daily: () => api('POST', '/api/royale/daily', {}),
     royaleHistory: () => api('GET', '/api/royale/history'),
     equip: item => api('POST', '/api/equip', { item }),
@@ -175,10 +186,9 @@ const Rooms = (() => {
     cid: String(h.cid || '').slice(0, 16), name: String(h.name || 'Soldado').slice(0, 14), look: h.look && typeof h.look === 'object' ? h.look : {}, skins: h.skins && typeof h.skins === 'object' ? h.skins : {},
     weapon: D.WEAPONS[h.weapon] ? h.weapon : 'ak47', owned: Array.isArray(h.owned) ? h.owned.filter(k => D.WEAPONS[k]) : undefined, emotes: Array.isArray(h.emotes) ? h.emotes : undefined, emojis: Array.isArray(h.emojis) ? h.emojis : undefined, rankPts: +h.rankPts || 0
   });
-  /* as salas andam pelo Firebase (padrão) ou, se o jogador preferir, pelo PeerJS */
-  const viaPeerJS = () => S.net === 'peerjs';
-  const mkPeer = id => viaPeerJS() ? (id ? new Peer(id) : new Peer()) : new FBPeer(id);
-  const need = () => { if (viaPeerJS() && typeof Peer === 'undefined') throw new Error('O módulo de salas (PeerJS) não carregou. Verifique a internet.') };
+  /* as salas diretas entre jogadores andam pelo PeerJS (WebRTC); o CS Normal/Rank anda pelo servidor do jogo */
+  const mkPeer = id => id ? new Peer(id) : new Peer();
+  const need = () => { if (typeof Peer === 'undefined') throw new Error('O módulo de salas (PeerJS) não carregou. Verifique a internet.') };
   const why = e => e.message || e.type
 
   /* ----- dono da sala ----- */

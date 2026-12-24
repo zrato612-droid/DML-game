@@ -66,7 +66,7 @@ const Game = (() => {
       await step(5, 'Preparando o campo de batalha');
       FX.clear(); VM.reset();
       await step(12, 'Construindo o mapa');
-      G.world = loadMap3D(G.map); camera.far = Q().far + 40; camera.updateProjectionMatrix(); scene.fog && (scene.fog.far = Math.min(scene.fog.far, Q().far));
+      G.world = loadMap3D(G.map, false, cs()); camera.near = G.world.size > 100 ? .14 : .05; camera.far = Q().far + 40; camera.updateProjectionMatrix(); scene.fog && (scene.fog.far = Math.min(scene.fog.far, Q().far));
       await step(46, 'Fotografando o terreno');
       UI.loading.preview(info);
       await step(52, 'Equipando os soldados');
@@ -93,6 +93,7 @@ const Game = (() => {
     Controls.reset(); HUD.show(G.mode); UI.enterMatch();
     if (G.priv) applyPriv(G.priv, true);
     if (G.snap && cs()) HUD.phase({ ph: G.snap.ph, round: G.snap.round, s: G.snap.s, resume: true });
+    if (G.sess && G.sess.kind !== 'local') VOICE.scheduleJoin(300);            // voz da equipe (só em partida online)
   }
 
   /* ---------- mensagens da autoridade ---------- */
@@ -158,6 +159,7 @@ const Game = (() => {
       case 'reload': if (ev.id === you && ev.w === (mine && mine.w)) { if (!G.rl) { G.rl = ev.dur; SFX.reload(ev.w) } } return;
       case 'switch': if (ev.id === you) { G.swAt = -9; setWeapon(ev.w); G.ammo = (G.priv && G.priv.ammo[ev.w]) ?? D.WEAPONS[ev.w].mag; G.rl = 0 } return;
       case 'buy': if (ev.to === you) { SFX.run('buy'); HUD.bought(ev.item) } return;
+      case 'windup': { const t = G.ents.get(ev.id); if (t) t.thrK = 1; if (ev.id === you) VM.nade(); return }
       case 'throw': if (ev.id !== you) SFX.run('jump'); return;
       case 'boom': {
         FX.boom(ev.x, ev.y, ev.z); const d = mine ? Math.hypot(mine.x - ev.x, mine.z - ev.z) : 99;
@@ -205,7 +207,7 @@ const Game = (() => {
     if (!G.priv || !G.priv.ng) return toast('Sem granadas: compre na fase de preparação');
     const cp = Math.cos(e.pitch); G.sess.send({ t: 'nade', d: [-Math.sin(e.yaw) * cp, Math.sin(e.pitch), -Math.cos(e.yaw) * cp] });
   }
-  function emote(id) { const e = me(); if (!alive()) return; if (e.speed > 1) return toast('Pare para usar um emote'); Controls.release(); G.sess.send({ t: 'emote', e: id }); G.emoteCam = G.t + (id === 'danca' || id === 'flexao' ? 5 : 2.6) }
+  function emote(id) { const e = me(); if (!alive()) return; if (e.speed > 1) return toast('Pare para usar um emote'); Controls.release(); G.sess.send({ t: 'emote', e: id }); G.emoteCam = G.t + D.emoteDur(id) }
   function emoji(id) { if (G.active && G.sess) G.sess.send({ t: 'emoji', e: id }) }
   function inspect() { if (alive() && !G.rl) VM.inspect() }
   /* assistência de mira fraca: só FREIA a rotação (até ~35%) quando a mira passa perto de um inimigo que você está vendo.
@@ -371,6 +373,29 @@ const Game = (() => {
     camera.position.set(x + ox, y + oy, z + oz); camera.rotation.set(pitch, yaw, 0, 'YXZ');
   }
 
+  /* identificação dos jogadores na partida: aliados (nome, avatar, vida, voz) a até 70 m e inimigos (compacto) a até 38 m quando
+     estão na mira. Nada atravessa parede: toda etiqueta e marcador exige linha de visão e some no quadro em que a condição falha. */
+  const tagDir = new THREE.Vector3();
+  function tagPass(e, dt) {
+    const ffa = G.mode === 'ffa', cp = camera.position; camera.getWorldDirection(tagDir);
+    for (const v of G.ents.values()) {
+      if (v.id === G.you) continue;
+      if (v.dummy || v.dead) { if (v.mark) v.mark.visible = false; continue }
+      const ally = !ffa && v.team === e.team, hy = v.y + (v.crouch ? 1.45 : 1.8);
+      const dx = v.x - cp.x, dy = hy - cp.y, dz = v.z - cp.z, d = Math.hypot(dx, dy, dz);
+      let show = d < (ally ? 70 : 38);
+      if (show) {                                                       // linha de visão do jogador observado até a cabeça (reavaliada ~8x por segundo)
+        v.losT = (v.losT || 0) - dt;
+        if (v.losT <= 0) { v.losT = .1 + Math.random() * .04; v.los = G.world.los(e.x, e.y + 1.6, e.z, v.x, hy, v.z) }
+        show = !!v.los;
+      }
+      if (show && !ally) show = !G.dead && (dx * tagDir.x + dy * tagDir.y + dz * tagDir.z) / d > .995;       // inimigo: só quando está sob a mira
+      if (ally && !v.mark) { v.mark = teamMark(v.team === 0 ? 0x2aa3ff : 0xff453a); v.mesh.add(v.mark) }
+      if (v.mark) v.mark.visible = ally && show;
+      if (show) FX.tag(v.id, { name: v.name, bot: v.bot, av: v.look && v.look.avatar, kind: ally ? 'ally' : ffa ? 'rival' : 'enemy', team: v.team, hp: ally ? +clamp(v.hp / D.RULES.hp * 100, 0, 100).toFixed(0) : null, voice: !v.bot && typeof VOICE !== 'undefined' && VOICE.speaking(v.id) });
+    }
+  }
+
   function frame(dt) {
     if (!G.sess || !G.active) return;
     G.t += dt; Controls.tick(dt);
@@ -379,19 +404,16 @@ const Game = (() => {
     const e = me(); if (!e) return;
     if (!G.paused) updateMe(e, dt);
     interpolate(dt);
-    const cx = camera.position.x, cz = camera.position.z, lod = Q().detail ? 38 : 26;
+    const cx = camera.position.x, cz = camera.position.z, lod = (Q().detail ? 38 : 26) * (Q().lod || 1);
     for (const v of G.ents.values()) {
       animChar(v, dt, Math.hypot(v.x - cx, v.z - cz) > lod);
       if (v.id !== G.you) v.mesh.visible = true;
-      const ally = v.id !== G.you && !v.dummy && !v.dead && G.mode !== 'ffa' && v.team === e.team;
-      if (ally && !v.mark) { v.mark = teamMark(v.team === 0 ? 0x2aa3ff : 0xff453a); v.mesh.add(v.mark) }
-      if (v.mark) v.mark.visible = ally;
-      if (ally) FX.tag(v.id, v.name, v.bot, v.team === 0 ? '#7cc8ff' : '#ff9a90', clamp(v.hp / D.RULES.hp * 100, 0, 100).toFixed(0));
     }
     const I = Controls.state, W = D.WEAPONS[e.w];
     VM.update(dt, { aim: !G.dead && I.aim, speed: G.dead ? 0 : e.speed, sprint: e.sprint, airborne: e.airborne, crouch: e.crouch, reload: G.rl, rel: W.rel, shells: W.mag - G.ammo, dx: G.lookDx || 0, dy: G.lookDy || 0 });
     G.lookDx = G.lookDy = 0;
     updateCamera(e, dt);
+    tagPass(e, dt);
     FX.nades(G.snap && G.snap.n, G.snap ? Math.max(0, clock() + (G.offset || 0) - G.snap.now) : 0);
     FX.update(dt, camera, G.ents, { me: G.you, team: G.mode === 'ffa' ? null : e.team, showTags: true, first: VM.aim > .5 || S.fp });
     HUD.frame(dt);
@@ -413,7 +435,7 @@ const Game = (() => {
   function finish(data) {
     const info = { mode: G.mode, map: G.map, you: data.you || G.you };
     const winners = podiumList(data.results, info.you);
-    G.active = false; G.sess = null; Controls.release(); HUD.hide(); FX.clear(); SFX.inMatch = false; G.trim = true;
+    G.active = false; G.sess = null; Controls.release(); HUD.hide(); FX.clear(); SFX.inMatch = false; G.trim = true; VOICE.matchEnded();
     podium(winners, data.results, info.you);
     UI.results(data, info);
   }
@@ -447,7 +469,7 @@ const Game = (() => {
   function leave(silent) {
     const s = G.sess; G.sess = null; G.active = false; G.loading = false; G.paused = false;
     if (s) { s.on = {}; if (!silent || !s.done) s.leave() }
-    clearPodium(); clearEnts(); FX.clear(); SFX.inMatch = false; HUD.hide(); G.trim = true;
+    clearPodium(); clearEnts(); FX.clear(); SFX.inMatch = false; HUD.hide(); G.trim = true; VOICE.matchEnded();
   }
 
   return { join, frame, render, leave, reload, switchTo, cycle, buy, throwNade, emote, emoji, inspect, look, assistK, spectate, slots, ownedWeapons, me, scoped, renderPodium, clearPodium, get cs() { return cs() } };

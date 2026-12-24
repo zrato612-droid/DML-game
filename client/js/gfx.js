@@ -7,7 +7,7 @@ const SV = (k, v) => { try { localStorage.setItem('dml_' + k, JSON.stringify(v))
 const OLD = (k, d) => { try { const v = localStorage.getItem('pex_' + k); return v ? JSON.parse(v) : d } catch (e) { return d } };
 const TOUCH = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
 /* preferências deste aparelho (as do PEX ARENA são aproveitadas) */
-const S = Object.assign({ sens: 1, aim: .6, mus: .35, sfx: .7, q: 'auto', fps: 60, inv: false, fp: false, srv: '', net: 'firebase', joyMode: 'fixed', joySens: .5, assist: true, mini: 'rot', showFps: false, showPing: false, vib: true, notif: true, sensAll: 50, sensCam: 50, sensAim: 29, sensRed: 29, sens2x: 25, sens4x: 20, sensSniper: 8, xhStyle: 1, xhSize: 1, xhColor: '#ffffff', xhOp: 1, gx: {}, vol: 1, mute: false, musMatch: 'low' }, (o => { delete o.q; delete o.fps; return o })(OLD('set', {})), LS('set', {}));
+const S = Object.assign({ sens: 1, aim: .6, mus: .35, sfx: .7, q: 'auto', fps: 60, inv: false, fp: false, srv: '', joyMode: 'fixed', joySens: .5, assist: true, mini: 'rot', showFps: false, showPing: false, vib: true, notif: true, spkOn: true, micOn: false, sensAll: 50, sensCam: 50, sensAim: 29, sensRed: 29, sens2x: 25, sens4x: 20, sensSniper: 8, xhStyle: 1, xhSize: 1, xhColor: '#ffffff', xhOp: 1, gx: {}, vol: 1, mute: false, musMatch: 'low', uiScale: 1 }, (o => { delete o.q; delete o.fps; return o })(OLD('set', {})), LS('set', {}));
 /* quem já tinha ajustado a sensibilidade antiga (S.sens / S.aim) mantém o mesmo jeito de jogar */
 (() => {
   const saved = LS('set', {}), val = m => clamp(Math.round(100 * Math.log(Math.max(.05, m) / .3) / Math.log(1 / .09)), 0, 100);
@@ -17,7 +17,7 @@ const S = Object.assign({ sens: 1, aim: .6, mus: .35, sfx: .7, q: 'auto', fps: 6
 })();
 /* 0–100 (50 = como era antes) → multiplicador de sensibilidade */
 const sensMul = v => .3 * Math.pow(1 / .09, clamp(+v, 0, 100) / 100);
-const saveSet = () => SV('set', S);
+const saveSet = () => { SV('set', S); if (typeof CLOUD !== 'undefined') CLOUD.touch() };
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
 const angLerp = (a, b, t) => a + ((((b - a) % 6.283185) + 9.424778) % 6.283185 - 3.141593) * t;
@@ -27,22 +27,73 @@ const nextFrame = () => new Promise(r => { let done = false; const f = () => { i
 const toast = t => { const e = $('#toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.remove('on'), 2600) };
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2)).slice(0, 36);
 
+/* ---------- ESCALA DA INTERFACE ----------
+   Um fator só, calculado pela tela, vale para menus, placar e HUD: o mesmo desenho ocupa a mesma fração da tela em qualquer celular.
+   Referência (fator 1): 760×360 deitado, 360×700 em pé — "médio puxado para pequeno". O jogador pode pedir Pequeno/Grande (S.uiScale). */
+const UIS = (() => {
+  let z = 1;
+  const calc = () => {
+    const w = innerWidth || 760, h = innerHeight || 360, land = w >= h;
+    const base = land ? Math.min(w / 760, h / 360) : Math.min(w / 360, h / 700);
+    z = Math.round(clamp(base, land ? .76 : .78, land ? 1.4 : 1.35) * clamp(+S.uiScale || 1, .7, 1.4) * 100) / 100;
+    document.documentElement.style.setProperty('--uis', z); return z;
+  };
+  return { get z() { return z }, calc, apply() { const o = z; calc(); if (o !== z) window.dispatchEvent(new Event('uiscale')) } };
+})();
+UIS.calc();
+
 /* ---------- QUALIDADE ---------- */
+/* 0 Mínima: aparelhos de 1 GB · 1 Suave: 2 GB · 2 Padrão · 3 Alto · 4 Ultra. lod = multiplicador das distâncias de detalhe dos personagens; mip = mipmaps (gastam 1/3 a mais de memória) */
 const QUALITY = [
-  { n: 'Suave', pr: .75, shadow: 0, tex: 128, maps: false, lambert: true, deco: 0, far: 95, fx: .4, aniso: 1, detail: 0, tone: false, env: false, dyn: false },
-  { n: 'Padrão', pr: 1, shadow: 1024, tex: 256, maps: false, lambert: false, deco: .5, far: 130, fx: .8, aniso: 2, detail: 1, tone: false, env: false, dyn: false },
-  { n: 'Alto', pr: 1.5, shadow: 2048, tex: 512, maps: true, lambert: false, deco: 1, far: 170, fx: 1, aniso: 4, detail: 2, tone: false, env: false, dyn: true },
-  { n: 'Ultra', pr: 2, shadow: 4096, tex: 1024, maps: true, lambert: false, deco: 1.8, far: 230, fx: 1.5, aniso: 8, detail: 2, tone: true, env: true, dyn: true }
+  { n: 'Mínima', pr: .6, shadow: 0, tex: 64, maps: false, lambert: true, deco: 0, far: 70, fx: .25, aniso: 1, detail: 0, tone: false, env: false, dyn: true, lod: .55, mip: false, fpsMax: 30 },
+  { n: 'Suave', pr: .75, shadow: 0, tex: 128, maps: false, lambert: true, deco: 0, far: 95, fx: .4, aniso: 1, detail: 0, tone: false, env: false, dyn: true, lod: .8, mip: true, fpsMax: 0 },
+  { n: 'Padrão', pr: 1, shadow: 1024, tex: 256, maps: false, lambert: false, deco: .5, far: 130, fx: .8, aniso: 2, detail: 1, tone: false, env: false, dyn: false, lod: 1, mip: true, fpsMax: 0 },
+  { n: 'Alto', pr: 1.5, shadow: 2048, tex: 512, maps: true, lambert: false, deco: 1, far: 170, fx: 1, aniso: 4, detail: 2, tone: false, env: false, dyn: true, lod: 1.2, mip: true, fpsMax: 0 },
+  { n: 'Ultra', pr: 2, shadow: 4096, tex: 1024, maps: true, lambert: false, deco: 1.8, far: 230, fx: 1.5, aniso: 8, detail: 2, tone: true, env: true, dyn: true, lod: 1.5, mip: true, fpsMax: 0 }
 ];
-/* palpite inicial pelo aparelho; o modo automático depois ajusta pelo FPS medido */
-function deviceLevel() {
-  const mem = navigator.deviceMemory || 4, cpu = navigator.hardwareConcurrency || 4;
-  if (mem <= 2 || cpu <= 4 && mem <= 3) return 0;
-  if (TOUCH) return mem >= 6 && cpu >= 8 ? 2 : 1;
-  return cpu >= 8 ? 2 : 1;
+/* quem já tinha escolhido o nível pelos números antigos (0 Suave … 3 Ultra) continua com o mesmo nível depois de entrar o "Mínima" */
+if (LS('qv', 1) < 2) {
+  if (typeof S.q === 'number' || /^\d$/.test(String(S.q))) S.q = Math.min(4, +S.q + 1);
+  const aq = LS('autoq', null); if (aq !== null) SV('autoq', Math.min(3, +aq + 1));
+  SV('set', S); SV('qv', 2);
 }
-let autoLevel = clamp(LS('autoq', deviceLevel()), 0, 2);
-const qTier = () => clamp(S.q === 'auto' ? autoLevel : +S.q, 0, 3);
+/* o que o aparelho diz sobre si: memória, núcleos, GPU, textura máxima e (no Chrome) limite de memória do JavaScript */
+function deviceProfile(env) {
+  const d = Object.assign({ mem: 0, cpu: 0, gpu: '', maxTex: 0, heapMB: 0, soft: false, score: 0, level: 1, why: [] }, env), g = d.gpu;
+  d.why = [];
+  d.soft = /swiftshader|llvmpipe|software|microsoft basic/i.test(g);
+  let sc = 50;
+  const m = d.mem || 4;                                   // sem a informação (Safari, alguns WebViews) assume 4 GB
+  sc += m <= 1 ? -50 : m <= 2 ? -34 : m <= 3 ? -18 : m <= 4 ? 0 : m <= 6 ? 14 : 28; if (m <= 2) d.why.push(`${m} GB de RAM`);
+  if (d.cpu) sc += d.cpu <= 2 ? -16 : d.cpu <= 4 ? -7 : d.cpu >= 8 ? 8 : 0;
+  let weak = false;
+  if (d.soft) { sc -= 30; d.why.push('GPU por software') }
+  else if (/Mali-(4\d\d|T\d+|G3\d|G5[12]\b)|Adreno.{0,12}\b(2\d\d|3\d\d|4\d\d|50\d|51\d|52\d)\b|PowerVR.{0,10}(SGX|GE8|Rogue G6|Rogue GE)|Vivante|Intel.{0,12}(HD Graphics [1-4]\d\d\d|GMA)/i.test(g)) { sc -= 22; weak = true; d.why.push('GPU de entrada') }
+  else if (/Adreno.{0,12}\b(6[5-9]\d|7\d\d)\b|Mali-G(7[7-9]|9\d)|Apple|RTX|GTX|Radeon (RX|Pro)|Immortalis|Xclipse/i.test(g)) sc += 14;
+  if (d.maxTex && d.maxTex <= 4096) { sc -= 8; d.why.push('textura máx. ' + d.maxTex) }
+  if (d.heapMB && d.heapMB <= 320) { sc -= 12; d.why.push('pouca memória para o jogo (' + d.heapMB + ' MB)') }
+  d.score = Math.round(sc);
+  let lv = sc < 20 ? 0 : sc < 45 ? 1 : sc < 65 ? 2 : 3;   // o automático chega no máximo a "Alto"; "Ultra" só manual
+  if (m <= 1) lv = 0;                                      // 1 GB: Mínima
+  else if (m <= 2) lv = d.soft || weak || (d.cpu && d.cpu <= 2) || (d.maxTex && d.maxTex <= 4096) ? 0 : 1;   // 2 GB: Suave (Mínima se mais alguma coisa for fraca)
+  if (d.soft) lv = Math.min(lv, 1);                        // GPU por software nunca passa de Suave
+  d.level = lv; return d;
+}
+const DEV = (() => {
+  const env = { mem: navigator.deviceMemory || 0, cpu: navigator.hardwareConcurrency || 0 };
+  try {
+    const c = document.createElement('canvas'), gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+    if (gl) {
+      const x = gl.getExtension('WEBGL_debug_renderer_info'); env.gpu = String(x ? gl.getParameter(x.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) || '');
+      env.maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE) | 0; const l = gl.getExtension('WEBGL_lose_context'); if (l) l.loseContext();
+    }
+  } catch (e) {}
+  try { if (performance.memory) env.heapMB = Math.round(performance.memory.jsHeapSizeLimit / 1048576) } catch (e) {}
+  return deviceProfile(env);
+})();
+const deviceLevel = () => DEV.level;
+let autoLevel = clamp(LS('autoq', deviceLevel()), 0, 3);
+const qTier = () => clamp(S.q === 'auto' ? autoLevel : +S.q, 0, 4);
 /* ajustes individuais (sombras, texturas, efeitos, distância, modelos) valem sobre o nível escolhido; 'auto' = o do nível */
 const GX = {
   shadow: { off: 0, low: 1024, mid: 2048, high: 4096 }, tex: { low: 128, mid: 256, high: 512, ultra: 1024 },
@@ -110,7 +161,7 @@ function normalFrom(src, strength) {
     for (let x = 0; x < s; x++) { const nx = (h[row + (x - 1 + s) % s] - h[row + (x + 1) % s]) * strength, ny = (h[dn + x] - h[up + x]) * strength, l = Math.hypot(nx, ny, 1), i = (row + x) * 4; d.data[i] = (nx / l * .5 + .5) * 255; d.data[i + 1] = (ny / l * .5 + .5) * 255; d.data[i + 2] = (1 / l * .5 + .5) * 255; d.data[i + 3] = 255 } }
   ox.putImageData(d, 0, 0); return out;
 }
-function mkTex(cv, srgb) { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Q().aniso; if (srgb) t.encoding = THREE.sRGBEncoding; return t }
+function mkTex(cv, srgb) { const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Q().aniso; if (!Q().mip) { t.generateMipmaps = false; t.minFilter = THREE.LinearFilter } if (srgb) t.encoding = THREE.sRGBEncoding; return t }
 /* textura pronta (com relevo nos níveis Alto e Ultra) */
 function surface(kind, color, cap = 1024) {
   const size = Math.min(Q().tex, cap), key = kind + color + size + (Q().maps ? 'n' : '');
@@ -123,7 +174,12 @@ function surface(kind, color, cap = 1024) {
   TEX.set(key, t); return t;
 }
 /* material em cache; no nível Baixo usa um modelo de luz mais barato */
+/* mapas grandes em aparelhos fracos: cores parecidas viram a mesma cor (menos materiais = menos chamadas de desenho) */
+let colorQ = 0;
+function setColorQuant(n) { colorQ = n }
+function quantColor(c, q) { const v = parseInt(c.slice(1), 16), f = x => Math.min(255, Math.round(x / q) * q); return '#' + ((1 << 24) | (f(v >> 16 & 255) << 16) | (f(v >> 8 & 255) << 8) | f(v & 255)).toString(16).slice(1) }
 function material(kind, color, o = {}) {
+  if (colorQ && typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color)) color = quantColor(color, colorQ);
   const key = [kind, color, o.r, o.m, o.cap, o.plain, o.emissive].join('|');
   let m = MATS.get(key); if (m) return m;
   const tex = kind && !o.plain ? surface(kind, color, o.cap) : null, base = { color: tex ? 0xffffff : color };
@@ -145,14 +201,16 @@ const geoBox = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 const geoCyl = (a, b, h, seg) => new THREE.CylinderGeometry(a, b, h, seg || (Q().detail ? 14 : 8));
 /* junta todas as malhas de um grupo em uma por material (poucas chamadas de desenho).
    uvScale: textura projetada no espaço (mesma escala em peças de tamanhos diferentes) */
-function mergeMeshes(group, uvScale = 0, shadows = true) {
+function mergeMeshes(group, uvScale = 0, shadows = true, chunk = 0) {
   group.updateMatrixWorld(true);
   const inv = group.matrixWorld.clone().invert(), buckets = new Map(), keep = [], meshes = [];
   group.traverse(o => { if (o.isMesh && !o.isInstancedMesh && !o.userData.keep) meshes.push(o) });
   const v = new THREE.Vector3(), n = new THREE.Vector3(), nm = new THREE.Matrix3();
   for (const o of meshes) {
     const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(), mat4 = inv.clone().multiply(o.matrixWorld); nm.getNormalMatrix(mat4);
-    let b = buckets.get(o.material); if (!b) buckets.set(o.material, b = { p: [], n: [], u: [] });
+    /* chunk: mapas grandes são juntados por região (material × bloco de mapa) para o frustum culling descartar o que está longe */
+    const bk = chunk ? Math.floor(o.position.x / chunk) + ',' + Math.floor(o.position.z / chunk) : '', kk = chunk ? o.material.id + '|' + bk : o.material;
+    let b = buckets.get(kk); if (!b) buckets.set(kk, b = { p: [], n: [], u: [], mat: o.material });
     const P = g.attributes.position, N = g.attributes.normal, U = g.attributes.uv, own = o.userData.ownUV;
     for (let i = 0; i < P.count; i++) {
       v.fromBufferAttribute(P, i).applyMatrix4(mat4); n.fromBufferAttribute(N, i).applyMatrix3(nm).normalize();
@@ -161,8 +219,8 @@ function mergeMeshes(group, uvScale = 0, shadows = true) {
     }
     g.dispose(); o.geometry.dispose(); o.parent.remove(o);
   }
-  for (const [mat, b] of buckets) {
-    const g = new THREE.BufferGeometry();
+  for (const b of buckets.values()) {
+    const mat = b.mat, g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
     g.computeBoundingSphere();
     const m = new THREE.Mesh(g, mat); m.castShadow = shadows; m.receiveShadow = shadows; group.add(m);

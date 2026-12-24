@@ -79,18 +79,26 @@ const FX = (() => {
     nums.push({ el, x, y, z, n, hs, age: 0, slot });
   }
   const SLOTS = [[0, 0], [30, -16], [-30, -12], [14, -36], [-18, -40], [44, 8], [-44, 10], [34, -46], [-36, -52]];
-  function place(el, x, y, z, camera, dx = 0, dy = 0) {
+  function place(el, x, y, z, camera, dx = 0, dy = 0, sc = 1) {
     proj.set(x, y, z).project(camera);
     if (proj.z > 1 || proj.z < -1 || Math.abs(proj.x) > 1.15 || Math.abs(proj.y) > 1.15) { el.style.display = 'none'; return false }
-    el.style.display = ''; el.style.transform = `translate(-50%,-50%) translate(${((proj.x + 1) / 2 * innerWidth + dx) | 0}px,${((1 - proj.y) / 2 * innerHeight + dy) | 0}px)`; return true;
+    el.style.display = ''; el.style.transform = `translate(-50%,-50%) translate(${((proj.x + 1) / 2 * innerWidth + dx) | 0}px,${((1 - proj.y) / 2 * innerHeight + dy) | 0}px)${sc !== 1 ? ` scale(${sc})` : ''}`; return true;
   }
   /* nomes acima dos aliados (bots sempre identificados) e emojis */
-  function tag(id, name, bot, color, hpPct) {
+  /* etiqueta de identificação: o = { name, bot, av (avatar), kind: 'ally'|'enemy'|'rival', team, hp (0-100, só aliados), voice }.
+     Só aparece no quadro em que o jogo a pede (condições de visibilidade checadas em game.js); no quadro seguinte, se não for pedida de novo, some. */
+  let tf = 1; const avCache = {};
+  function tag(id, o) {
     let t = tags.get(id);
-    if (!t) { const el = document.createElement('div'); el.className = 'ntag'; $('#tagLayer').appendChild(el); tags.set(id, t = { el, html: '' }) }
-    const html = `<span style="color:${color}">${esc(name)}</span>${bot ? '<i>BOT</i>' : ''}<u><s style="width:${hpPct}%"></s></u>`;
-    if (html !== t.html) t.el.innerHTML = t.html = html;
-    return t.el;
+    if (!t) { const el = document.createElement('div'); el.className = 'ntag'; $('#tagLayer').appendChild(el); tags.set(id, t = { el, html: '', f: 0, talk: false }) }
+    const col = o.kind === 'ally' ? (o.team === 0 ? '#7cc8ff' : '#ffa58c') : '#ff6b5a';
+    const av = o.bot ? icon('bot', 'mini') : o.av ? (avCache[o.av] || (avCache[o.av] = Art.avatar(o.av, 16))) : icon('users', 'mini');       // em cache: o SVG do avatar tem id novo a cada chamada
+    const chip = o.kind === 'ally' ? '' : `<i class="foe">${o.kind === 'rival' ? 'RIVAL' : 'INIMIGO'}</i>`;
+    const html = `<span class="nrow"><span class="nav">${av}</span><b style="color:${col}">${esc(o.name)}</b>${o.bot ? '<i>BOT</i>' : ''}${chip}<span class="nvx">${icon('voice', 'mini')}</span></span>${o.hp == null ? '' : `<u><s style="width:${o.hp}%"></s></u>`}`;
+    const cls = 'ntag ' + (o.kind === 'ally' ? 'ally' : 'enemy');
+    if (html !== t.html) { t.el.innerHTML = t.html = html; t.el.className = cls; t.el.style.setProperty('--tc', col); t.talk = null }
+    if (t.talk !== !!o.voice) { t.talk = !!o.voice; t.el.classList.toggle('talk', t.talk) }
+    t.f = tf; return t.el;
   }
   function bubble(id, emoji) {
     let b = bubbles.get(id);
@@ -113,11 +121,13 @@ const FX = (() => {
       if (place(d.el, d.x, d.y + .2, d.z, camera, s[0], s[1] - d.age * 46)) d.el.style.transform += ` scale(${pop.toFixed(2)})`;
       d.el.style.opacity = d.age > .65 ? (1 - (d.age - .65) / .3).toFixed(2) : 1;
     }
+    const us = (typeof UIS !== 'undefined' && UIS.z) || 1;
     for (const [id, t] of tags) {
       const e = ents.get(id);
-      if (!e || e.dead || !view.showTags || view.team === null || e.team !== view.team || id === view.me) { t.el.style.display = 'none'; continue }
-      place(t.el, e.x, e.y + (e.crouch ? 1.75 : 2.22), e.z, camera);
+      if (!e || e.dead || !view.showTags || id === view.me || t.f !== tf) { t.el.style.display = 'none'; continue }      // só quem foi pedido neste quadro
+      place(t.el, e.x, e.y + (e.crouch ? 1.75 : 2.22), e.z, camera, 0, 0, us);
     }
+    tf++;
     for (const [id, b] of bubbles) {
       const e = ents.get(id); b.t -= dt;
       if (!e || b.t <= 0) { b.el.remove(); bubbles.delete(id); continue }

@@ -8,7 +8,7 @@ const SET = (() => {
   const ON_OFF = [[true, 'ATIVADO'], [false, 'DESATIVADO']];
   /* padrões por aba (PADRÃO restaura só estes) */
   const DEF = {
-    basic: { mini: 'rot', showFps: false, showPing: false, vib: true, notif: true },
+    basic: { uiScale: 1, mini: 'rot', showFps: false, showPing: false, vib: true, notif: true },
     ctrl: { joyMode: 'fixed', joySens: .5, inv: false, fp: false, xhStyle: 1, xhSize: 1, xhColor: '#ffffff', xhOp: 1 },
     sens: { sensAll: 50, sensCam: 50, sensAim: 29, sensRed: 29, sens2x: 25, sens4x: 20, sensSniper: 8, assist: true },
     gfx: { q: 'auto', fps: 60, gx: {} },
@@ -19,6 +19,15 @@ const SET = (() => {
   const SW = ['#ffffff', '#39ff6a', '#ff4a4a', '#27e4ff', '#ffe03a', '#ff5cf0', '#ff9a2a'];
 
   const bool = (k, label, note, after) => ({ t: 'seg', k, label, note, opts: ON_OFF, get: () => !!S[k], after });
+  /* voz da equipe: estado real do aparelho (suporte, permissão, canal atual) + preferências */
+  function voiceRows() {
+    const v = VOICE.info();
+    const val = !v.supported ? 'Indisponível' : v.mic ? 'Microfone ligado' : v.reason ? 'Sem microfone' : 'Pronta';
+    const note = !v.supported ? v.why : v.reason ? v.reason : 'Fale com a sua equipe nas partidas online (CS Normal e CS Rank) e com o seu grupo no lobby. Só quem é da equipe/grupo ouve. O microfone só liga quando você toca no botão de microfone.';
+    return [{ t: 'info', label: 'Voz da equipe', val, note },
+      bool('spkOn', 'Ouvir a voz dos colegas', 'Desligue para silenciar toda a voz sem sair do canal.', v => VOICE.setSpeaker(v)),
+      bool('micOn', 'Ligar o microfone ao entrar na voz', 'O aparelho pede a permissão do microfone. Desligado: você entra só ouvindo e liga o microfone pelo botão.', v => { if (!v) VOICE.setMic(false) })];
+  }
   const pctOf = (k, lo = 0, hi = 1) => ({ get: () => Math.round((S[k] - lo) / (hi - lo) * 100), set: v => gset(k, lo + v / 100 * (hi - lo)) });
   const sensRow = (k, label, note) => ({ t: 'rng', label, note, min: 0, max: 100, step: 1, get: () => S[k], set: v => gset(k, v), fmt: v => v });
 
@@ -27,6 +36,7 @@ const SET = (() => {
     if (tab === 'basic') {
       R.push({ t: 'head', label: 'CONFIGURAÇÕES GERAIS' },
         { t: 'info', label: 'Idioma', val: 'Português (BR)', note: 'O jogo está disponível só em português por enquanto.' },
+        { t: 'seg', label: 'Tamanho da interface', opts: [[.88, 'PEQUENO'], [1, 'MÉDIO'], [1.14, 'GRANDE']], get: () => { const v = +S.uiScale || 1; return v < .94 ? .88 : v > 1.07 ? 1.14 : 1 }, custom: v => { gset('uiScale', v); UIS.apply(); render() }, note: 'Menus, placar e HUD têm o mesmo tamanho em qualquer celular (proporcional à tela). MÉDIO é o padrão; o jogador ainda move e redimensiona os botões no editor de HUD.' },
         { t: 'seg', k: 'mini', label: 'Minimapa', opts: [['rot', 'ROTATIVO'], ['fix', 'FIXO']], get: () => S.mini, note: 'Rotativo gira com a câmera; fixo mantém o norte para cima.' },
         bool('showFps', 'Mostrar FPS', 'Contador de quadros por segundo na partida.'),
         bool('showPing', 'Mostrar ping', 'Latência até o servidor na partida (partidas online).'),
@@ -35,8 +45,7 @@ const SET = (() => {
         { t: 'head', label: 'TELA' },
         { t: 'btn', label: 'Tela cheia', note: 'Ajuda a manter o jogo na horizontal e esconde as barras do navegador.', text: document.fullscreenElement ? 'SAIR DA TELA CHEIA' : 'ENTRAR EM TELA CHEIA', fn: async () => { try { if (document.fullscreenElement) await document.exitFullscreen(); else { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); SCR.lockLandscape() } } catch (e) { toast('O navegador não permitiu a tela cheia.') } setTimeout(render, 200) } },
         { t: 'head', label: 'CONEXÃO' },
-        { t: 'html', label: 'Servidor', html: `<input id="stSrv" type="text" placeholder="(este site)" value="${esc(S.srv || '')}" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:min(260px,40vw)"><button id="stSrvGo">APLICAR</button>`, note: 'Deixe vazio para usar o servidor deste site. Ao aplicar, o jogo reconecta.' },
-        { t: 'seg', k: 'net', label: 'Salas P2P', opts: [['firebase', 'FIREBASE'], ['peerjs', 'PEERJS']], get: () => S.net, note: 'Só vale para as salas diretas entre jogadores. O CS usa o servidor do jogo.' });
+        { t: 'html', label: 'Servidor', html: `<input id="stSrv" type="text" placeholder="(este site)" value="${esc(S.srv || '')}" autocomplete="off" autocapitalize="off" spellcheck="false" style="width:min(260px,40vw)"><button id="stSrvGo">APLICAR</button>`, note: 'Deixe vazio para usar o servidor deste site. Ao aplicar, o jogo reconecta.' },);
     } else if (tab === 'ctrl') {
       const dyn = S.joyMode === 'dynamic';
       R.push({ t: 'head', label: 'ANALÓGICO' },
@@ -70,7 +79,8 @@ const SET = (() => {
     } else if (tab === 'gfx') {
       const g = S.gx || {}, gx = (k, label, opts, note) => ({ t: 'seg', label, note, opts: [['', 'AUTO'], ...opts], get: () => g[k] || '', custom: v => { const o = Object.assign({}, S.gx); if (v) o[k] = v; else delete o[k]; S.gx = o; saveSet(); UI.applyQuality() } });
       R.push({ t: 'head', label: 'QUALIDADE GRÁFICA' },
-        { t: 'seg', label: 'Nível', opts: [['auto', 'AUTO'], [0, 'SUAVE'], [1, 'PADRÃO'], [2, 'ALTO'], [3, 'ULTRA']], get: () => S.q === 'auto' ? 'auto' : +S.q, custom: v => { S.q = v; saveSet(); UI.applyQuality() }, note: S.q === 'auto' ? `Automático: o jogo ajusta pelo FPS (agora: ${QUALITY[qTier()].n}).` : 'Nível fixo, escolhido por você.' },
+        { t: 'info', label: 'Seu aparelho', val: `${DEV.mem ? DEV.mem + ' GB' : 'RAM ?'} · ${DEV.cpu || '?'} núcleos`, note: `GPU: ${esc(DEV.gpu || 'não informada')}${DEV.soft ? ' (por software)' : ''}. Pontuação ${DEV.score}/100 → nível sugerido: ${QUALITY[DEV.level].n}${DEV.why.length ? ' (' + esc(DEV.why.join(', ')) + ')' : ''}.` },
+        { t: 'seg', label: 'Nível', opts: [['auto', 'AUTO'], [0, 'MÍNIMA'], [1, 'SUAVE'], [2, 'PADRÃO'], [3, 'ALTO'], [4, 'ULTRA']], get: () => S.q === 'auto' ? 'auto' : +S.q, custom: v => { S.q = v; saveSet(); UI.applyQuality() }, note: S.q === 'auto' ? `Automático: começa pelo seu aparelho e ajusta pelo FPS e pela memória livre (agora: ${QUALITY[qTier()].n}). MÍNIMA é para 1 GB de RAM, SUAVE para 2 GB.` : `Nível fixo: ${QUALITY[qTier()].n}. Escolha AUTO para o jogo se ajustar sozinho.` },
         { t: 'seg', label: 'Limite de FPS', opts: [[30, '30'], [45, '45'], [60, '60'], [90, '90'], [0, 'MÁX']], get: () => S.fps | 0, set: v => gset('fps', v), note: 'Menos FPS poupa bateria e esquenta menos o aparelho.' },
         { t: 'head', label: 'DETALHES (AUTO = DO NÍVEL ESCOLHIDO)' },
         gx('shadow', 'Sombras', [['off', 'DESLIG.'], ['low', 'BAIXA'], ['mid', 'MÉDIA'], ['high', 'ALTA']]),
@@ -85,7 +95,7 @@ const SET = (() => {
         Object.assign({ t: 'rng', label: 'Efeitos sonoros', min: 0, max: 100, step: 1, fmt: v => v }, pctOf('sfx')),
         bool('mute', 'Silenciar tudo', 'Desliga música e efeitos sem mudar os volumes.'),
         { t: 'seg', k: 'musMatch', label: 'Música durante a partida', opts: [['off', 'DESLIGADA'], ['low', 'BAIXA'], ['on', 'NORMAL']], get: () => S.musMatch, note: 'No lobby e nos menus a música toca normalmente.' },
-        { t: 'info', label: 'Voz da equipe', val: 'Indisponível', note: 'O jogo ainda não tem bate-papo de voz.' });
+        ...voiceRows());
       if (typeof MUS !== 'undefined' && MUS.rows) R.push(...MUS.rows());
     } else if (tab === 'acc') {
       const guest = p && p.kind === 'guest', prot = p && p.user;

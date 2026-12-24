@@ -4,7 +4,7 @@
 
 const VM = (() => {
   let scene2, cam, root, armR, armL, flash, gun = null, key = '', look = null, team = null, pending = null;
-  let aimT = 0, kick = 0, drawT = 0, lowerT = 0, bob = 0, swayX = 0, swayY = 0, cycle = 0, inspectT = 0, flashT = 0, moveAmp = 0, sprintT = 0, airT = 0;
+  let nadeT = 0, nadeMesh = null, aimT = 0, kick = 0, drawT = 0, lowerT = 0, bob = 0, swayX = 0, swayY = 0, cycle = 0, inspectT = 0, flashT = 0, moveAmp = 0, sprintT = 0, airT = 0;
   let reloadTotal = 0, reloadShells = 0, lastReload = 0;
   const v = {}, smooth = t => t * t * (3 - 2 * t);
   /* valor interpolado entre quadros-chave [[t,valor],...] */
@@ -50,6 +50,8 @@ const VM = (() => {
     const s = key === 'awm' || key === 'm1887' ? .26 : D.WEAPONS[key].cat === 'pistol' ? .12 : .17; flash.scale.set(s, s, s);
     if (key === 'awm') cycle = 1.15; else if (key === 'm1887') cycle = .72;
   }
+  /* arremesso em primeira pessoa: a arma desce, a mão direita leva a granada atrás da cabeça e solta à frente */
+  function nade() { nadeT = .001; inspectT = 0 }
   function inspect() { if (gun && !lastReload && drawT < .1) inspectT = 2.8 }
 
   const part = n => gun.getObjectByName(n);
@@ -119,6 +121,7 @@ const VM = (() => {
     moveAmp += ((st.airborne ? 0 : Math.min(1, st.speed / 6)) - moveAmp) * k(8); sprintT += ((st.sprint && st.speed > 5 && !st.aim && !reloading ? 1 : 0) - sprintT) * k(9); airT += ((st.airborne ? 1 : 0) - airT) * k(7);
     bob += dt * (st.speed > .3 ? 5 + st.speed * 1.1 : 0);
     swayX += (clamp(-st.dx * .0016, -.05, .05) - swayX) * k(10); swayY += (clamp(st.dy * .0016, -.05, .05) - swayY) * k(10);
+    if (nadeT > 0) { nadeT += dt; if (nadeT > .7) nadeT = 0 }
     kick *= Math.max(0, 1 - dt * 11); cycle = Math.max(0, cycle - dt); inspectT = Math.max(0, inspectT - dt); flashT -= dt;
     resetParts();
 
@@ -147,12 +150,20 @@ const VM = (() => {
         if (p > .1 && p < .9) { hand[0] = -.14; hand[1] = -.3; hand[2] = .1 }
       }
     }
+    const nw = nadeT > 0 ? kf(nadeT, [[0, 0], [.14, 1], [.5, 1], [.68, 0]]) : 0; pose.y -= nw * .16; pose.rx -= nw * .4; pose.x -= nw * .06;
     const lower = Math.max(smooth(lowerT), smooth(drawT)); pose.y -= lower * .3; pose.rx -= lower * .75; pose.rz += lower * .25;
 
     root.position.set(pose.x, pose.y, pose.z); root.rotation.set(pose.rx, pose.ry, pose.rz, 'YXZ'); root.updateMatrix();
     flash.visible = flashT > 0;
     /* mãos: o braço parte de um cotovelo fixo fora da tela e termina na arma */
-    place(armR, v.a.fromArray(info.grip).applyMatrix4(root.matrix), v.b.set(.3, -.46, .06), .295);
+    v.a.fromArray(info.grip).applyMatrix4(root.matrix);
+    if (nadeT > 0) {                                                       // mão direita: atrás (0–.2 s) → solta à frente (.24 s) → desce
+      const wx = kf(nadeT, [[0, v.a.x], [.2, .26], [.26, .02], [.42, -.06], [.7, v.a.x]]), wy = kf(nadeT, [[0, v.a.y], [.2, .02], [.26, -.02], [.42, -.34], [.7, v.a.y]]), wz = kf(nadeT, [[0, v.a.z], [.2, -.16], [.26, -.5], [.42, -.42], [.7, v.a.z]]);
+      v.a.set(wx, wy, wz);
+      if (!nadeMesh) { nadeMesh = new THREE.Mesh(new THREE.SphereGeometry(.045, 10, 8), new THREE.MeshStandardMaterial({ color: 0x3d4a2c, roughness: .6, metalness: .3 })); scene2.add(nadeMesh) }
+      nadeMesh.visible = nadeT < .25; nadeMesh.position.copy(v.a).add(v.t.set(0, -.045, -.04));
+    } else if (nadeMesh) nadeMesh.visible = false;
+    place(armR, v.a, v.b.set(.3, -.46, .06), .295);
     place(armL, v.g.fromArray(hand).applyMatrix4(root.matrix), v.f.set(pistol ? -.22 : -.3, -.47, -.04), .3);
   }
   function place(arm, hand, elbow, len) {
@@ -164,6 +175,6 @@ const VM = (() => {
     scene2.environment = env || null;
     renderer.autoClear = false; renderer.clearDepth(); renderer.render(scene2, cam); renderer.autoClear = true;
   }
-  function reset() { aimT = kick = cycle = inspectT = lowerT = sprintT = 0; pending = null; lastReload = 0 }
-  return { init, resize, set, fire, inspect, update, render, reset, get aim() { return aimT }, get key() { return key }, get scene() { return scene2 }, get camera() { return cam }, get inspecting() { return inspectT > 0 } };
+  function reset() { aimT = kick = cycle = inspectT = lowerT = sprintT = nadeT = 0; pending = null; lastReload = 0 }
+  return { init, resize, set, fire, nade, inspect, update, render, reset, get aim() { return aimT }, get key() { return key }, get scene() { return scene2 }, get camera() { return cam }, get inspecting() { return inspectT > 0 } };
 })();

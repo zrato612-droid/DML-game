@@ -18,6 +18,7 @@ const MAIN = (() => {
     return clamp(Math.min(q.pr, Math.max(dpr, q.pr > 1.5 ? 1.5 : 1)) * dyn, .5, 2);
   }
   function resize() {
+    UIS.apply();
     renderer.setPixelRatio(pixelRatio()); renderer.setSize(innerWidth, innerHeight);
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); VM.resize(innerWidth, innerHeight);
   }
@@ -25,15 +26,30 @@ const MAIN = (() => {
     const q = Q();
     renderer.shadowMap.enabled = q.shadow > 0; renderer.shadowMap.type = q.shadow >= 2048 ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
     renderer.toneMapping = q.tone ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping; renderer.toneMappingExposure = 1.05;
+    document.body.classList.toggle('lowfx', q.fx < .8);   // animações de roleta/incubadora mais curtas e sem brilho em aparelho fraco
     dyn = 1; resize();
     if (!G.active && !G.loading) { clearGfxCache(); clearCharCache(); clearGunCache(); VM.reset() }
   }
+
+  /* limite de quadros em vigor: o escolhido nas configurações, ou o do nível (Mínima roda a 30 para esquentar menos) */
+  const fpsNow = () => { const m = Q().fpsMax || 0; return S.fps && m ? Math.min(S.fps, m) : (S.fps || m) };
+  /* memória: no Chrome/WebView dá para ver o quanto do limite do JavaScript já foi usado; perto do limite, solta o que não está em uso e, no automático, desce um nível */
+  let memHigh = 0;
+  function memWatch() {
+    const pm = performance.memory; if (!pm || !pm.jsHeapSizeLimit) return;
+    const r = pm.usedJSHeapSize / pm.jsHeapSizeLimit;
+    if (r > .8) {
+      memHigh++; if (!G.active && !G.loading) { clearGfxCache(); clearCharCache(); clearGunCache(); VM.reset() }
+      if (memHigh >= 2 && S.q === 'auto' && autoLevel > 0) { memHigh = 0; if (G.active) pending = true; else { autoLevel--; SV('autoq', autoLevel); toast('Pouca memória: qualidade reduzida para ' + QUALITY[autoLevel].n); applyQuality() } }
+    } else memHigh = 0;
+  }
+  setInterval(memWatch, 6000);
 
   /* mede o tempo médio dos quadros e baixa a resolução (e, entre partidas, o nível) quando o aparelho não acompanha */
   function watch(ms) {
     if (S.q !== 'auto' || document.hidden) return;
     ema += (ms - ema) * .06;
-    const target = 1000 / (S.fps || 60), slow = ema > target * 1.6;
+    const target = 1000 / (fpsNow() || 60), slow = ema > target * 1.6;
     if (slow) { okT = 0; lowT += ms }
     else { lowT = Math.max(0, lowT - ms * .5); okT += ms }
     if (lowT > 2500) {
@@ -48,7 +64,7 @@ const MAIN = (() => {
   function loop(now) {
     requestAnimationFrame(loop);
     if (dead) return;
-    const cap = S.fps ? 1000 / S.fps - 2.5 : 0, ms = now - last;
+    const fl = fpsNow(), cap = fl ? 1000 / fl - 2.5 : 0, ms = now - last;
     if (ms < cap) return;
     last = now; const dt = Math.min(.05, ms / 1000);
     if (ms < 250) watch(ms);
@@ -74,10 +90,10 @@ const MAIN = (() => {
     ikInit(); initGunBasics();
     VM.init(); FX.init(scene);
     G.lookDx = G.lookDy = 0;
-    Controls.init(); HUD.init(); UI.init();
+    Controls.init(); HUD.init(); UI.init(); LOB.init(); VOICE.init();
     applyQuality();
     loadMap3D('deposito');
-    addEventListener('resize', resize);
+    addEventListener('resize', resize); addEventListener('uiscale', () => Controls.applyLayout());
     addEventListener('orientationchange', () => setTimeout(resize, 250));
     document.addEventListener('visibilitychange', () => { if (document.hidden && G.active && !G.paused && G.sess && G.sess.kind === 'local') UI.pause(true) });
     renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); toast('Gráficos interrompidos pelo aparelho. Recarregue se a tela ficar parada.') });

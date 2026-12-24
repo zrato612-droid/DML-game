@@ -50,25 +50,47 @@ const SCR = (() => {
 
   /* ---------- escolha de modo ---------- */
   let mdTab = 'all', mdPick = 'cs', mdSize = 1;
-  const MD_TABS = [['all', 'TODOS OS MODOS'], ['ranked', 'RANQUEADO'], ['casual', 'CASUAL'], ['treino', 'TREINO']];
-  const MD_ART = { cs: 'linear-gradient(160deg,#3a5a78,#1a2a3a 60%,#2a2018)', csrank: 'linear-gradient(160deg,#7a4a2a,#2a1a14 55%,#1a1a22)', offline: 'linear-gradient(160deg,#4a5560,#1c242c 60%,#3a2c1a)', train: 'linear-gradient(160deg,#5a7a4a,#22301e 60%,#1a2a38)', room: 'linear-gradient(160deg,#3a4a5a,#161e26 60%,#2a2a3a)' };
+  const MD_TABS = [['all', 'TODOS OS MODOS'], ['ranked', 'RANQUEADO'], ['casual', 'CASUAL'], ['treino', 'TREINO'], ['maps', 'MAPAS'], ['content', 'CONTEÚDO']];
+  /* conteúdos do jogo: cada card abre a tela real correspondente */
+  const CONTENT = [
+    { id: 'shop', go: 'shop', n: 'LOJA', tag: 'RENOVA A CADA 24 H', d: 'Itens comuns, incomuns e raros. O catálogo troca pelo relógio do servidor.' },
+    { id: 'royale', go: 'royale', n: 'SORTE ROYALE', tag: 'CHANCES À MOSTRA', d: 'Roletas com as probabilidades de cada raridade exibidas antes de girar.' },
+    { id: 'incub', go: 'incubator', n: 'INCUBADORA', tag: '4 PARES DE SKINS', d: 'Oito personagens em quatro pares temáticos, com garantia e fragmentos.' },
+    { id: 'exchange', go: 'incubator', ex: true, n: 'LOJA DE TROCA', tag: 'FRAGMENTOS', d: 'Troque os fragmentos da incubadora pela skin que você quiser.' }
+  ];
+  const sizeTxt = m => m.size ? `${m.size} × ${m.size} m` : '64 × 64 m';
+  function mapCards() {
+    return Object.entries(D.MAPS).map(([id, m]) => {
+      const modes = [m.cs && 'CS NORMAL', m.cs && 'CS RANK', D.FREE_MAPS.includes(id) && 'MATA-MATA', D.FREE_MAPS.includes(id) && 'OFFLINE'].filter(Boolean);
+      return `<div class="mc map${m.big ? ' big' : ''}"><span class="art">${MODEART.mapImg(id, m.n)}</span><h3>${esc(m.n)}</h3><span class="tag">${sizeTxt(m)}${m.big ? ' · MAPA GRANDE' : ''}</span><p>${esc(m.d || '')}</p><div class="mchips">${modes.map(x => `<i>${x}</i>`).join('')}</div></div>`;
+    }).join('');
+  }
   function renderModes() {
     mdPick = UI.SEL.mode; mdSize = UI.party() ? UI.party().size : UI.SEL.size;
     drawModes();
   }
   function drawModes() {
     $('#mdTabs').innerHTML = MD_TABS.map(([k, n]) => `<button data-mdtab="${k}" class="${mdTab === k ? 'on' : ''}">${n}</button>`).join('');
-    const p = P(), list = Object.entries(UI.MODES).filter(([k, m]) => mdTab === 'all' || m.cat === mdTab);
-    $('#mdCards').innerHTML = list.map(([k, m]) => {
-      const rank = k === 'csrank' && p ? `<span class="tag">${rkIcon(D.tierOf(p.rank.pts), 16)} MODO RANQUEADO · ${rankTxt(D.tierOf(p.rank.pts)).toUpperCase()}</span>` : `<span class="tag">${m.tag}</span>`;
-      return `<button class="mc${mdPick === k ? ' sel' : ''}" data-mdpick="${k}"><span class="art" style="background:${MD_ART[k]}"></span><span class="mi">${icon(m.icon, 'bi')}</span><h3>${m.n}</h3>${rank}<p>${m.d}</p></button>`;
-    }).join('') || '<p class="empty">Nenhum modo nesta categoria.</p>';
+    const p = P(), box = $('#mdCards'), pageOnly = mdTab === 'maps' || mdTab === 'content';
+    $('.mdfoot').classList.toggle('hide', pageOnly);
+    if (mdTab === 'maps') box.innerHTML = mapCards();
+    else if (mdTab === 'content') box.innerHTML = CONTENT.map(c => `<button class="mc content" data-mdgo="${c.go}"${c.ex ? ' data-mdex="1"' : ''}><span class="art">${MODEART.scene(c.id)}</span><h3>${c.n}</h3><span class="tag">${c.tag}</span><p>${c.d}</p></button>`).join('');
+    else {
+      const list = [...Object.entries(UI.MODES), ...Object.entries(UI.SOON)].filter(([k, m]) => mdTab === 'all' || m.cat === mdTab);
+      box.innerHTML = list.map(([k, m]) => {
+        if (m.soon) return `<button class="mc soon" data-mdsoon="${k}" aria-disabled="true" aria-label="${m.n} (em breve)"><span class="art">${MODEART.scene(k)}</span><span class="ribbon">EM BREVE</span><span class="mi">${icon(m.icon, 'bi')}</span><h3>${m.n}</h3><span class="tag">${m.tag}</span><p>${m.d}</p></button>`;
+        const rank = k === 'csrank' && p ? `<span class="tag">${rkIcon(D.tierOf(p.rank.pts), 16)} MODO RANQUEADO · ${rankTxt(D.tierOf(p.rank.pts)).toUpperCase()}</span>` : `<span class="tag">${m.tag}</span>`;
+        return `<button class="mc${mdPick === k ? ' sel' : ''}" data-mdpick="${k}"><span class="art">${MODEART.scene(k)}</span><span class="mi">${icon(m.icon, 'bi')}</span><h3>${m.n}</h3>${rank}<p>${m.d}</p></button>`;
+      }).join('') || '<p class="empty">Nenhum modo nesta categoria.</p>';
+    }
     const m = UI.MODES[mdPick];
     $('#mdSel').textContent = m.n + (m.net ? ` (${UI.sizeLabel[mdSize]})` : '');
     $('#mdSizes').innerHTML = m.net ? [1, 2, 4].map(n => `<button data-mdsize="${n}" class="${mdSize === n ? 'on' : ''}">${icon('users', 'bi')}${n}<small>${UI.sizeLabel[n]}</small></button>`).join('') : '';
   }
   document.addEventListener('click', e => {
-    const t = e.target.closest('[data-mdtab],[data-mdpick],[data-mdsize]'); if (!t) return;
+    const t = e.target.closest('[data-mdtab],[data-mdpick],[data-mdsize],[data-mdsoon],[data-mdgo]'); if (!t) return;
+    if (t.dataset.mdsoon) return toast('Battle Royale ainda está em desenvolvimento. Em breve!');       // não seleciona nem entra
+    if (t.dataset.mdgo) { UI.show(t.dataset.mdgo); if (t.dataset.mdex) { const b = document.querySelector('[data-ictab=exch]'); if (b) b.click() } return }
     if (t.dataset.mdtab) mdTab = t.dataset.mdtab;
     if (t.dataset.mdpick) mdPick = t.dataset.mdpick;
     if (t.dataset.mdsize) mdSize = +t.dataset.mdsize;

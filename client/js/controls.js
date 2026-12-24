@@ -7,8 +7,8 @@
 
 const Controls = (() => {
   const state = { mx: 0, mz: 0, fire: false, aim: false, jump: false, crouch: false, sprint: false, autoRun: false };
-  const DEF = { joy: [.13, .7], fire: [.87, .66], aim: [.75, .82], reload: [.94, .44], jump: [.94, .86], crouch: [.3, .7], sprint: [.29, .47], swap: [.94, .28], bag: [.83, .3], emote: [.73, .24], nade: [.8, .5], get map() { return innerWidth < innerHeight ? [.42, .062] : [.25, .2] } };
-  const NAMES = { joy: 'Analógico', fire: 'Atirar', aim: 'Mirar', reload: 'Recarregar', jump: 'Pular', crouch: 'Agachar', sprint: 'Correr', swap: 'Trocar arma', bag: 'Loja / armas', map: 'Mapa', emote: 'Reações', nade: 'Granada' };
+  const DEF = { joy: [.13, .7], fire: [.87, .66], aim: [.75, .82], reload: [.94, .44], jump: [.94, .86], crouch: [.3, .7], sprint: [.29, .47], swap: [.94, .28], bag: [.83, .3], emote: [.73, .24], nade: [.8, .5], get mic() { return innerWidth < innerHeight ? [.62, .062] : [.26, .34] }, get spk() { return innerWidth < innerHeight ? [.76, .062] : [.335, .34] }, get vox() { return innerWidth < innerHeight ? [.9, .062] : [.41, .34] }, get map() { return innerWidth < innerHeight ? [.42, .062] : [.25, .2] } };
+  const NAMES = { joy: 'Analógico', fire: 'Atirar', aim: 'Mirar', reload: 'Recarregar', jump: 'Pular', crouch: 'Agachar', sprint: 'Correr', swap: 'Trocar arma', bag: 'Loja / armas', map: 'Mapa', emote: 'Reações', nade: 'Granada', mic: 'Microfone', spk: 'Alto-falante', vox: 'Jogadores na voz' };
   const LKEYS = ['A', 'B', 'C'];
   const JOY_PX = 132, EDIT_TOP = .17;              // tamanho do analógico em px (CSS) e faixa de cima reservada ao painel do editor
 
@@ -28,7 +28,7 @@ const Controls = (() => {
     $$('.hbtn').forEach(b => {
       const id = b.dataset.id, l = lay(id), dyn = id === 'joy' && joyMode() === 'dynamic';
       if (!(id === 'joy' && joyPtr)) { b.style.left = (l.x * 100) + '%'; b.style.top = (l.y * 100) + '%' }
-      b.style.setProperty('--s', l.s);
+      b.style.setProperty('--s', l.s * UIS.z);
       b.style.opacity = editing && l.h ? .25 : (dyn && !joyPtr && !editing ? l.o * .45 : l.o);
       b.style.display = l.h && !editing ? 'none' : '';
       b.classList.toggle('dyn', dyn);
@@ -75,6 +75,9 @@ const Controls = (() => {
     else if (id === 'map') HUD.bigMap();
     else if (id === 'emote') HUD.wheel();
     else if (id === 'nade') Game.throwNade();
+    else if (id === 'mic') VOICE.toggleMic();
+    else if (id === 'spk') VOICE.toggleSpeaker();
+    else if (id === 'vox') HUD.voicePanel();
   }
 
   /* analógico: o vetor sai da distância do dedo até a origem (centro da base no analógico fixo; ponto do toque no dinâmico) */
@@ -88,8 +91,8 @@ const Controls = (() => {
     const j = joyEl(); if (j) j.firstElementChild.style.transform = `translate(${dx / p.sc}px,${dy / p.sc}px)`;
   }
   function joyStart(p, ev) {
-    const b = joyEl(), l = lay('joy'), sc = l.s, rad = JOY_PX / 2 * sc, sens = clamp(S.joySens ?? .5, 0, 1);
-    p.sc = sc; p.rt = rad * (1.02 - .4 * sens);              // sensibilidade: raio menor = chega ao máximo com menos movimento
+    const b = joyEl(), l = lay('joy'), sc = l.s, rad = JOY_PX / 2 * sc * UIS.z, sens = clamp(S.joySens ?? .5, 0, 1);
+    p.sc = sc * UIS.z; p.rt = rad * (1.02 - .4 * sens);              // sensibilidade: raio menor = chega ao máximo com menos movimento
     if (joyMode() === 'dynamic') { p.ox = p.x; p.oy = p.y; b.style.left = p.x + 'px'; b.style.top = p.y + 'px' }
     else { const r = b.getBoundingClientRect(); p.ox = r.left + r.width / 2; p.oy = r.top + r.height / 2 }
     joyPtr = p; b.classList.add('on'); b.style.opacity = l.o; joyUpdate(p);
@@ -173,10 +176,13 @@ const Controls = (() => {
     applyLayout(); drawLayTabs(); selectBtn('fire');
   }
   function closeEditor(save) {
-    if (save) SV('hud', HUDS); else HUDS = loadHuds();
-    editing = false; $('#hud').classList.add('hide'); $('#hud').classList.remove('edit'); $('#editor').classList.add('hide'); applyLayout(); UI.afterEditor();
+    if (save) persist(); else HUDS = loadHuds();
+    editing = false; $('#editor').classList.add('hide'); $('#hud').classList.remove('edit');
+    if (G.active) HUD.restore(); else $('#hud').classList.add('hide');                       // com partida em andamento o HUD volta junto (era aqui que ele sumia)
+    applyLayout(); UI.afterEditor();
   }
-  const SAVE = () => { SV('hud', HUDS) };
+  const persist = () => { SV('hud', HUDS); if (typeof CLOUD !== 'undefined') CLOUD.touch() };
+  const SAVE = persist;
   /* tamanho/transparência de um botão a partir das Configurações (mesmos dados do editor do HUD) */
   const getProp = (id, k) => lay(id)[k];
   function setProp(id, k, v) { LAY()[id] = Object.assign({}, LAY()[id] || {}, { [k]: v }); SAVE(); applyLayout() }
@@ -253,5 +259,5 @@ const Controls = (() => {
   /* diagnóstico para os testes: geometria e dedos ativos */
   const debug = () => ({ fingers: [...P.entries()].map(([id, p]) => ({ id, role: p.role, btn: p.id })), dead: DEAD.size, joy: joyPtr ? { ox: joyPtr.ox, oy: joyPtr.oy, rt: joyPtr.rt } : null, cur: HUDS.cur, last: clear.last || '' });
   const homeOf = id => { const l = lay(id); return [l.x * innerWidth, l.y * innerHeight] };
-  return { state, init, reset, release: clear, clear, stand, tick, applyLayout, getProp, setProp, resetProp, openEditor, useLayout, lock, unlock, debug, homeOf, lay, save: SAVE, names: NAMES, get layout() { return HUDS.cur } };
+  return { huds: () => HUDS, reload() { HUDS = loadHuds(); applyLayout() }, state, init, reset, release: clear, clear, stand, tick, applyLayout, getProp, setProp, resetProp, openEditor, useLayout, lock, unlock, debug, homeOf, lay, save: SAVE, names: NAMES, get layout() { return HUDS.cur } };
 })();

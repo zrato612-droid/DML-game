@@ -8,7 +8,15 @@ const UNIPAL = {
   digital: { camo: ['#77825f', '#4a533c', '#a5b08a', '#30372a'], vest: '#3b402f', pouch: '#4a503a', helmet: '#636c4c', pack: '#454b36', pattern: 'digital' },
   urbano: { camo: ['#767c83', '#4c5158', '#a4aab1', '#2d3036'], vest: '#2b2e34', pouch: '#393d45', helmet: '#5a6068', pack: '#383c43', pattern: 'digital' },
   tigre: { camo: ['#a8894f', '#3a2c14', '#c9ad72', '#1c1408'], vest: '#4a3a20', pouch: '#5a4828', helmet: '#8a7040', pack: '#54421f', pattern: 'tigre' },
-  noturno: { camo: ['#262b32', '#15181d', '#3a414b', '#0a0c0e'], vest: '#14171c', pouch: '#1d2128', helmet: '#1c2026', pack: '#171a20' }
+  noturno: { camo: ['#262b32', '#15181d', '#3a414b', '#0a0c0e'], vest: '#14171c', pouch: '#1d2128', helmet: '#1c2026', pack: '#171a20' },
+  deserto: { camo: ['#b79b68', '#8a7248', '#d8c394', '#5a4a2c'], vest: '#6a5a38', pouch: '#7a6840', helmet: '#a08a58', pack: '#6e5c36', pattern: 'digital' },
+  pantano: { camo: ['#4e5a34', '#2c3320', '#7a7a46', '#1a1f12'], vest: '#2e3322', pouch: '#3a4028', helmet: '#444c2c', pack: '#363c24' },
+  neve: { camo: ['#dfe6ec', '#aab6c2', '#f5f8fa', '#7f8c99'], vest: '#8b97a3', pouch: '#a2aeb9', helmet: '#c9d2da', pack: '#97a3af' },
+  marinha: { camo: ['#2a3f66', '#1a2a47', '#4a6392', '#0e1830'], vest: '#162038', pouch: '#1f2c4a', helmet: '#27385c', pack: '#1b2740', pattern: 'digital' },
+  cyber: { camo: ['#14161f', '#0a0c12', '#1e2230', '#05060a'], vest: '#0c0e16', pouch: '#141824', helmet: '#171b28', pack: '#0f121c', pattern: 'cyber', glow: '#22e6ff' },
+  carmesim: { camo: ['#6e1218', '#430a0e', '#8e2a2e', '#240508'], vest: '#2c0b0e', pouch: '#3c1014', helmet: '#5a1016', pack: '#34090d' },
+  galaxia: { camo: ['#1b1040', '#0d0828', '#3a2a7a', '#06041a'], vest: '#120a30', pouch: '#1a1042', helmet: '#241658', pack: '#160c38', pattern: 'galaxia', glow: '#c9a8ff' },
+  dourado: { camo: ['#b88a1e', '#7d5a0c', '#f0cf6a', '#4a3406'], vest: '#6a4c0e', pouch: '#7e5c14', helmet: '#c9a02e', pack: '#7a5810', pattern: 'dourado', glow: '#fff1a8' }
 };
 const TEAMPAL = [
   { camo: ['#2f5288', '#1f3763', '#5679ad', '#142443'], vest: '#1d2a42', pouch: '#27395a', helmet: '#2f5590', pack: '#24395c', accent: '#2aa3ff' },
@@ -17,19 +25,32 @@ const TEAMPAL = [
 const hexRgb = h => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255] };
 const mixHex = (a, b, t) => { const x = hexRgb(a), y = hexRgb(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('') };
 
+/* personagens de roupa própria usam a paleta do personagem (+ um toque da cor do time) */
+const themedOf = ch => !!(ch && ch.outfit && ch.outfit !== 'militar');
+function themedPalette(look, team, ch) {
+  const t = TEAMPAL[team], out = Object.assign({}, ch.pal);
+  out.themed = ch.outfit; out.sex = ch.sex; out.elf = ch.elf; out.jacket = ch.jacket;
+  out.skin = ch.skin; out.hair = ch.hair || mixHex(ch.skin, '#000000', .45);
+  if (t) { for (const k of ['main', 'armor', 'cloth2']) out[k] = mixHex(out[k], t.camo[0], .2); out.accent = t.accent }
+  else if (team === 9) out.accent = '#ffd23f';
+  out.mask = look.mask; out.acc = look.acc; return out;
+}
 function palette(look, team) {
+  const ch0 = D.CHARACTERS[look.char] || D.CHARACTERS.soldado;
+  if (themedOf(ch0)) return themedPalette(look, team, ch0);
   const u = UNIPAL[look.uniform] || UNIPAL.padrao, t = TEAMPAL[team];
   const out = { pattern: u.pattern, accent: t ? t.accent : team === 9 ? '#ffd23f' : '#ffb547' };
   for (const k of ['vest', 'pouch', 'helmet', 'pack']) out[k] = t ? mixHex(u[k], t[k], .62) : u[k];
   out.camo = u.camo.map((c, i) => t ? mixHex(c, t.camo[i], .62) : c);
   const ch = D.CHARACTERS[look.char] || D.CHARACTERS.soldado;
   out.skin = ch.skin === '#1b1d22' ? '#b98862' : ch.skin; out.hair = ch.hair || mixHex(out.skin, '#000000', .45);
+  out.glow = u.glow; out.mask = look.mask; out.acc = look.acc;
   return out;
 }
 
 const SKIN_MATS = new Map();
 function soldierAtlas(P_) {
-  const size = Q().tex >= 512 ? 1024 : Q().tex >= 256 ? 512 : 256, cv = canvas(size), x = cv.getContext('2d');
+  const size = Q().tex >= 512 ? 1024 : Q().tex >= 256 ? 512 : Q().tex >= 128 ? 256 : 128, cv = canvas(size), x = cv.getContext('2d');
   x.scale(size / 512, size / 512);
   seed = 7;
   const at = (i, draw) => { x.save(); x.translate((i % 4) * 128, (i >> 2) * 128); x.beginPath(); x.rect(0, 0, 128, 128); x.clip(); draw(); x.restore() };
@@ -37,6 +58,9 @@ function soldierAtlas(P_) {
   const camo = (cols, dim) => {
     fill(cols[0]);
     if (P_.pattern === 'digital') for (let i = 0; i < 520; i++) { x.fillStyle = cols[1 + (i % 3)]; const s = 4 + (R() * 2 | 0) * 4; x.fillRect((R() * 32 | 0) * 4, (R() * 32 | 0) * 4, s, 4) }
+    else if (P_.pattern === 'galaxia') { for (let i = 0; i < 6; i++) { const g = x.createRadialGradient(R() * 128, R() * 128, 2, R() * 128, R() * 128, 50); g.addColorStop(0, cols[2] + 'aa'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, 128, 128) } for (let i = 0; i < 70; i++) { x.fillStyle = R() < .2 ? P_.glow : 'rgba(255,255,255,.8)'; x.fillRect(R() * 128, R() * 128, 1 + R() * 1.5, 1 + R() * 1.5) } }
+    else if (P_.pattern === 'cyber') { x.strokeStyle = P_.glow; x.lineWidth = 1.6; x.globalAlpha = .75; for (let i = 0; i < 9; i++) { let px = (R() * 16 | 0) * 8, py = (R() * 16 | 0) * 8; x.beginPath(); x.moveTo(px, py); for (let k = 0; k < 4; k++) { px += (R() < .5 ? 1 : -1) * (1 + R() * 3 | 0) * 8; py += (R() < .5 ? 1 : -1) * (1 + R() * 3 | 0) * 8; x.lineTo(px, py) } x.stroke() } x.globalAlpha = 1 }
+    else if (P_.pattern === 'dourado') { x.strokeStyle = cols[2]; x.lineWidth = 2; for (let i = -128; i < 256; i += 16) { x.beginPath(); x.moveTo(i, 0); x.lineTo(i + 128, 128); x.stroke(); x.beginPath(); x.moveTo(i + 128, 0); x.lineTo(i, 128); x.stroke() } x.fillStyle = cols[3]; for (let i = 0; i < 128; i += 32) for (let j = 0; j < 128; j += 32) { x.beginPath(); x.arc(i + 16, j + 16, 3, 0, 7); x.fill() } }
     else if (P_.pattern === 'tigre') for (let i = 0; i < 34; i++) { x.strokeStyle = cols[i % 3 === 0 ? 2 : i % 3 === 1 ? 1 : 3]; x.lineWidth = 3 + R() * 6; x.beginPath(); let px = R() * 128 - 20, py = R() * 128; x.moveTo(px, py); x.bezierCurveTo(px + 20, py - 10, px + 35, py + 10, px + 55 + R() * 20, py + R() * 8 - 4); x.stroke() }
     else for (let i = 0; i < 70; i++) { x.fillStyle = cols[1 + (i % 3)]; const cx = R() * 128, cy = R() * 128; x.beginPath(); x.moveTo(cx, cy); for (let k = 0; k < 6; k++) { const a = k / 6 * 6.283, r = 5 + R() * 13; x.lineTo(cx + Math.cos(a) * r * 1.4, cy + Math.sin(a) * r * .8) } x.fill() }
     if (dim) { x.fillStyle = `rgba(0,0,0,${dim})`; x.fillRect(0, 0, 128, 128) }
@@ -47,6 +71,7 @@ function soldierAtlas(P_) {
     for (let y = 10; y < 128; y += 24) { x.fillStyle = 'rgba(0,0,0,.4)'; x.fillRect(0, y, 128, 9); x.fillStyle = 'rgba(255,255,255,.12)'; x.fillRect(0, y, 128, 1.5); x.fillStyle = c; for (let i = 6; i < 128; i += 30) x.fillRect(i, y, 5, 9) }
     x.strokeStyle = 'rgba(255,255,255,.18)'; x.lineWidth = 1; x.setLineDash([5, 4]); x.strokeRect(4, 4, 120, 120); x.setLineDash([]);
   };
+  if (P_.themed) { OUT.atlas(P_, P_.themed, { at, fill, x, R, size }); const t0 = new THREE.CanvasTexture(cv); t0.encoding = THREE.sRGBEncoding; t0.anisotropy = Q().aniso; return t0 }
   at(0, () => camo(P_.camo, 0)); at(1, () => camo(P_.camo, .3)); at(2, () => webbing(P_.vest));
   at(3, () => { fill(P_.pouch, .2); x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(0, 34, 128, 5); x.strokeStyle = 'rgba(255,255,255,.22)'; x.setLineDash([5, 4]); x.strokeRect(6, 6, 116, 116); x.setLineDash([]); x.fillStyle = '#111'; x.beginPath(); x.arc(64, 30, 9, 0, 7); x.fill() });
   at(4, () => fill(P_.skin, .08)); at(5, () => fill('#15171b', .2));
@@ -58,30 +83,37 @@ function soldierAtlas(P_) {
   at(11, () => { fill(P_.accent, .08); x.strokeStyle = 'rgba(255,255,255,.75)'; x.lineWidth = 7; x.beginPath(); x.moveTo(30, 52); x.lineTo(64, 76); x.lineTo(98, 52); x.stroke() });
   at(12, () => webbing(P_.pack)); at(13, () => { fill('#2a2b26', .25); x.fillStyle = 'rgba(255,255,255,.12)'; for (let i = 0; i < 128; i += 8) x.fillRect(i, 0, 3, 128) });
   at(14, () => { fill(P_.hair, .2); x.strokeStyle = 'rgba(0,0,0,.3)'; x.lineWidth = 1; for (let i = 0; i < 90; i++) { const a = R() * 128, b = R() * 128; x.beginPath(); x.moveTo(a, b); x.lineTo(a + R() * 4 - 2, b + 8); x.stroke() } });
-  at(15, () => camo(P_.camo, .15));
+  OUT.gear15({ at, x, R }, P_);
   const t = new THREE.CanvasTexture(cv); t.encoding = THREE.sRGBEncoding; t.anisotropy = Q().aniso; return t;
 }
 function charMaterial(look, team) {
-  const key = [look.uniform || 'padrao', team, look.char || 'soldado', Q().tex].join('|');
+  const ch = D.CHARACTERS[look.char] || D.CHARACTERS.soldado, themed = themedOf(ch);
+  const key = [themed ? '~' : look.uniform || 'padrao', team, look.char || 'soldado', look.mask || '', look.acc || '', Q().tex].join('|');
   let m = SKIN_MATS.get(key);
   if (!m) {
-    const map = soldierAtlas(palette(look, team));
+    const map = soldierAtlas(palette(look, team)), glow = themed && ch.outfit === 'neon' || !themed && (UNIPAL[look.uniform] || {}).glow;
     m = Q().lambert ? new THREE.MeshLambertMaterial({ map }) : new THREE.MeshStandardMaterial({ color: 0xffffff, map, roughness: .78, metalness: .06 });
+    if (glow) { m.emissive = new THREE.Color(.3, .3, .3); m.emissiveMap = map }
     SKIN_MATS.set(key, m);
   }
   return m;
 }
 
-/* células: 0 farda, 1 calça, 2 colete, 3 bolso, 4 pele, 5 preto, 6 luva, 7 bota, 8 sola, 9 capacete, 10 óculos, 11 equipe, 12 mochila, 13 cinto, 14 cabelo */
+/* células: 0 farda, 1 calça, 2 colete, 3 bolso, 4 pele, 5 preto, 6 luva, 7 bota, 8 sola, 9 capacete, 10 óculos, 11 equipe, 12 mochila, 13 cinto, 14 cabelo, 15 máscara|acessório */
 const BONES = new Map();
-function boneGeo(bone, look) {
-  const face = (D.CHARACTERS[look.char] || D.CHARACTERS.soldado).face, helmet = look.helmet || 'padrao', pack = look.backpack || 'padrao', low = !Q().detail;
-  const key = bone + (bone === 'head' ? face + helmet : bone === 'chest' ? pack : '') + (low ? 'l' : '');
+/* corpo feminino: ombros mais estreitos, quadril mais largo, membros e cabeça um pouco mais finos */
+const FEM = { hn: [.84, 1, .84], hips: [1.1, 1, 1.04], spine: [.9, 1, .94], chest: [.88, 1, .92], head: [.95, .97, .95], ua: [.84, 1, .84], la: [.85, 1, .85], th: [.94, 1, .94], sh: [.88, 1, .88], ft: [.9, 1, .92] };
+function boneGeo(bone, look, nh) {
+  const ch = D.CHARACTERS[look.char] || D.CHARACTERS.soldado, face = ch.face, helmet = look.helmet || 'padrao', pack = look.backpack || 'padrao', low = !Q().detail, themed = themedOf(ch);
+  const side = bone.slice(-1) === 'R' ? 1 : -1, kind = bone === 'hips' || bone === 'spine' || bone === 'chest' || bone === 'head' ? bone : bone.slice(0, 2);
+  const gearK = kind === 'head' ? (look.mask || '') + (look.acc || '') : kind === 'chest' || kind === 'ua' ? look.acc || '' : '';
+  const key = bone + (themed ? '~' + look.char + (kind === 'head' ? look.mask + look.acc : kind === 'chest' || kind === 'ua' ? look.acc : '')
+    : (kind === 'head' ? face + helmet + (ch.hs || '') + gearK : kind === 'chest' ? pack + (look.acc || '') + ch.sex : kind === 'ua' ? (look.acc || '') + ch.sex : ch.sex)) + (low ? 'l' : '') + (nh ? 'n' : '');
   let geo = BONES.get(key); if (geo) return geo;
+  if (themed) { geo = OUT.bone(bone, look, ch, low, nh); if (ch.sex === 'f') geo.scale(...FEM[kind]); BONES.set(key, geo); return geo }
   const { rbox, lathe, ball, xf, cell, build } = GB, list = [];
   const part = (g, c, t, r) => list.push(xf(cell(g, c), t, r));
-  const side = bone.slice(-1) === 'R' ? 1 : -1, kind = bone === 'hips' || bone === 'spine' || bone === 'chest' || bone === 'head' ? bone : bone.slice(0, 2);
-  const S8 = low ? 7 : 10;
+  const S8 = low ? 7 : 10, K = { part, seg: low ? 9 : 14, S8, low, kind, side, F: ch.sex === 'f', ch, look };
   if (kind === 'hips') {
     part(rbox(.31, .17, .22, low ? 0 : .06), 1); part(rbox(.33, .055, .235, .012), 13, [0, .075, 0]); part(rbox(.065, .045, .02, .005), 5, [0, .075, -.122]);
     for (const s of [-1, 1]) part(rbox(.07, .1, .055, .015), 3, [s * .135, .02, -.11]); part(rbox(.17, .095, .065, .02), 3, [0, .035, .135]);
@@ -94,7 +126,8 @@ function boneGeo(bone, look) {
     part(rbox(.14, .07, .035, .012), 3, [.02, .165, -.148]); part(rbox(.07, .045, .012, .004), 11, [.09, .215, -.143]);
     part(rbox(.055, .11, .045, .012), 5, [-.12, .175, -.145]); part(lathe([[0, .006, .006], [.13, .004, .004]], 6), 5, [-.135, .23, -.14]);
     part(lathe([[.27, .105, .092], [.325, .076, .072]], S8), 0);
-    if (pack === 'compacta') { part(rbox(.24, .24, .1, .04), 12, [0, .08, .19]); part(rbox(.17, .1, .04, .018), 3, [0, .03, .25]); part(rbox(.12, .03, .012, .004), 11, [0, .15, .245]) }
+    if (OUT.PACKS[pack]) OUT.PACKS[pack](K);
+    else if (pack === 'compacta') { part(rbox(.24, .24, .1, .04), 12, [0, .08, .19]); part(rbox(.17, .1, .04, .018), 3, [0, .03, .25]); part(rbox(.12, .03, .012, .004), 11, [0, .15, .245]) }
     else if (pack === 'assalto') {
       part(rbox(.31, .4, .18, .07), 12, [0, .05, .235]); part(rbox(.22, .18, .06, .025), 12, [0, -.02, .34]);
       for (const s of [-1, 1]) part(rbox(.07, .17, .11, .025), 3, [s * .185, -.02, .22]);
@@ -133,7 +166,8 @@ function boneGeo(bone, look) {
       for (const s of [-1, 1]) { part(rbox(.032, .11, .1, .016), 9, [s * .122, .145, .012]); part(rbox(.02, .03, .14, .006), 5, [s * .142, .235, 0]) }
       part(rbox(.21, .085, .034, .016), 9, [0, .14, .128]); part(rbox(.16, .052, .036, .016), 9, [0, .088, -.104]);
       part(rbox(.21, .048, .022, .01), 10, [0, .183, -.132]); part(rbox(.06, .04, .024, .006), 5, [0, .292, -.13]);
-    } else {
+    } else if (OUT.HELM[helmet]) OUT.HELM[helmet](K);
+    else {
       part(ball(.129, .118, .139, seg + 2, 7, 0, Math.PI * .5), 9, [0, .2, .006]);
       part(lathe([[.19, .134, .144, .006], [.213, .13, .14, .006]], seg + 2, false), 9); part(lathe([[.216, .131, .141, .006], [.246, .124, .134, .006]], seg + 2, false), 11);
       part(rbox(.2, .065, .055, .02), 9, [0, .178, .112]); part(rbox(.05, .042, .022, .006), 5, [0, .268, -.128]);
@@ -150,8 +184,11 @@ function boneGeo(bone, look) {
   } else if (kind === 'la') {
     part(ball(.05, .05, .051, 8, 6), 0); part(rbox(.074, .08, .052, .022), 2, [0, -.012, .036]);
     part(lathe([[-.23, .036, .038], [-.1, .051, .051], [0, .049, .05]], S8), 0); part(lathe([[-.252, .042, .044], [-.212, .042, .044]], S8), 6);
-    part(rbox(.08, .02, .058, .006), 5, [0, -.25, 0]); part(rbox(.072, .082, .05, .022), 6, [0, -.29, 0]);
-    part(rbox(.068, .044, .042, .016), 6, [0, -.332, -.014], [.55, 0, 0]); part(rbox(.026, .056, .028, .011), 6, [-side * .043, -.288, -.018], [0, 0, -side * .35]);
+    part(rbox(.08, .02, .058, .006), 5, [0, -.25, 0]);
+    if (!nh) { part(rbox(.072, .082, .05, .022), 6, [0, -.29, 0]); part(rbox(.068, .044, .042, .016), 6, [0, -.332, -.014], [.55, 0, 0]); part(rbox(.026, .056, .028, .011), 6, [-side * .043, -.288, -.018], [0, 0, -side * .35]) }
+  } else if (kind === 'hn') {
+    /* mão separada do antebraço (punho articulado): origem no pulso */
+    part(rbox(.072, .082, .05, .022), 6, [0, -.04, 0]); part(rbox(.068, .044, .042, .016), 6, [0, -.082, -.014], [.55, 0, 0]); part(rbox(.026, .056, .028, .011), 6, [-side * .043, -.038, -.018], [0, 0, -side * .35]);
   } else if (kind === 'th') {
     part(lathe([[-.44, .062, .065], [-.25, .077, .082], [0, .09, .097]], S8), 1); part(rbox(.042, .135, .112, .016), 3, [side * .08, -.25, 0]);
     if (side > 0) { part(rbox(.05, .175, .085, .016), 5, [.095, -.135, -.008]); part(rbox(.03, .062, .045, .008), 5, [.1, -.035, .012], [-.3, 0, 0]); part(lathe([[-.19, .087, .092], [-.163, .088, .093]], S8, false), 13) }
@@ -163,9 +200,11 @@ function boneGeo(bone, look) {
     part(rbox(.118, .09, .22, low ? 0 : .038), 7, [0, -.022, -.04]); part(rbox(.116, .062, .085, .028), 7, [0, -.036, -.128]);
     part(rbox(.13, .028, .26, .01), 8, [0, -.067, -.047]); part(rbox(.052, .014, .085, .005), 5, [0, .024, -.07]);
   }
-  geo = build(list); BONES.set(key, geo); return geo;
+  if (kind === 'head' || kind === 'chest' || kind === 'ua') { const ex = []; OUT.extras(kind, side, look, ch, (g, c, t, r, raw) => ex.push(raw ? xf(g, t, r) : xf(cell(g, c), t, r)), low); list.push(...ex) }
+  geo = build(list); if (ch.sex === 'f') geo.scale(...FEM[kind]); BONES.set(key, geo); return geo;
 }
 
+const NADEG = { g: null, m: null };
 let BLOB = null;
 function blobShadow() {
   if (!BLOB) {
@@ -177,28 +216,32 @@ function blobShadow() {
 }
 
 /* monta o esqueleto: ombro, cotovelo, quadril, joelho e tornozelo */
-function createChar(look, team) {
-  const g = new THREE.Group(), m = charMaterial(look, team), b = {}; g.rotation.order = 'YXZ';
+function createChar(look, team, bare) {
+  if (!NADEG.g) { NADEG.g = new THREE.SphereGeometry(.045, 8, 6); NADEG.m = new THREE.MeshLambertMaterial({ color: 0x3d4a2c }) }
+  const g = new THREE.Group(), m = bare ? null : charMaterial(look, team), b = {}; g.rotation.order = 'YXZ';
+  const fem = (D.CHARACTERS[look.char] || {}).sex === 'f', SW = fem ? .19 : .222, HW = fem ? .108 : .1;
   const body = new THREE.Group(); body.rotation.order = 'YXZ'; g.add(body);
-  const bone = (n, parent, x, y, z) => {
+  const hands = Q().detail, bone = (n, parent, x, y, z, nh) => {
     const o = new THREE.Group(); o.position.set(x, y, z); parent.add(o); b[n] = o;
-    const s = new THREE.Mesh(boneGeo(n, look), m); s.castShadow = true; s.userData.shared = true; o.add(s); return o;
+    if (!bare) { const s = new THREE.Mesh(boneGeo(n, look, nh), m); s.castShadow = true; s.userData.shared = true; o.add(s) } return o;
   };
   const hips = bone('hips', body, 0, .96, 0), spine = bone('spine', hips, 0, .06, 0), chest = bone('chest', spine, 0, .16, 0);
-  bone('head', chest, 0, .32, 0);
+  const neck = new THREE.Group(); neck.position.set(0, .28, 0); chest.add(neck); b.neck = neck;      // pescoço: só um pivô, a cabeça gira junto
+  bone('head', neck, 0, .04, 0);
   for (const [n, s] of [['R', 1], ['L', -1]]) {
-    const ua = bone('ua' + n, chest, s * .222, .24, 0); bone('la' + n, ua, 0, -.28, 0);
-    const th = bone('th' + n, hips, s * .1, -.03, 0), sh = bone('sh' + n, th, 0, -.43, 0); bone('ft' + n, sh, 0, -.43, 0);
+    const ua = bone('ua' + n, chest, s * SW, .24, 0), la = bone('la' + n, ua, 0, -.28, 0, hands); if (hands) bone('hn' + n, la, 0, -.25, 0);
+    const th = bone('th' + n, hips, s * HW, -.03, 0), sh = bone('sh' + n, th, 0, -.43, 0); bone('ft' + n, sh, 0, -.43, 0);
   }
   const holder = new THREE.Group(); holder.position.set(.09, .09, -.21); chest.add(holder);
-  const blob = Q().dyn ? null : blobShadow(); if (blob) g.add(blob);
-  g.userData = { b, body, slot: holder, blob };
+  const blob = bare || Q().dyn ? null : blobShadow(); if (blob) g.add(blob);
+  let nd = null; if (!bare) { nd = new THREE.Mesh(NADEG.g, NADEG.m); nd.position.set(0, hands ? -.08 : -.33, -.02); nd.visible = false; nd.userData.shared = true; (b.hnR || b.laR).add(nd) }
+  g.userData = { b, body, slot: holder, blob, nade: nd };
   return g;
 }
 
 /* troca a arma que o soldado carrega */
 function setCharGun(e, key) {
-  const slot = e.mesh.userData.slot; if (e.gun) slot.remove(e.gun);
+  const slot = e.mesh.userData.slot; if (e.gun) { slot.remove(e.gun); if (e.gunKey !== key) e.swapK = 1 }
   e.gun = makeGun(key, e.skins && e.skins[key]); e.gunKey = key;
   e.gun.traverse(o => { if (o.isMesh) o.castShadow = Q().dyn }); slot.add(e.gun);
 }
@@ -217,41 +260,106 @@ function solveIK(up, low, a, b, tx, ty, tz, px, py, pz) {
 }
 const seg01 = (p, a, b) => clamp((p - a) / (b - a), 0, 1);
 
+/* ---------- EMOTES: cada um é uma função do tempo (s desde o início) que devolve a pose desejada ----------
+   convenção: rotação x positiva = arquear para trás / olhar para cima; gr/gl = alvo da mão no espaço do tórax;
+   fr/fl = deslocamento do pé [x, y, z] (z negativo = à frente); spin/flip/fall/by = movimento do corpo todo */
+const EMO = (() => {
+  const S = Math.sin, C = Math.cos, PI = Math.PI, TAU = PI * 2, ab = Math.abs, fr = x => x - Math.floor(x);
+  const st = (t, a, b) => { const x = clamp((t - a) / (b - a), 0, 1); return x * x * (3 - 2 * x) };
+  const robo = [
+    { gr: [.3, .1, -.3], gl: [-.28, -.28, -.02], hd: .5, sp: .3 }, { gr: [.27, .5, -.05], gl: [-.3, .1, -.32], hd: -.5, sp: -.3 },
+    { gr: [.5, .12, -.05], gl: [-.5, .12, -.05], hd: 0, sp: 0 }, { gr: [.28, -.28, -.02], gl: [-.3, .5, -.06], hd: .5, sp: .3 }
+  ];
+  const foot = u => u < .5 ? [0, .02, -.15 + u * .6] : [0, S((u - .5) * 2 * PI) * .08, .15 - (u - .5) * .6];
+  return {
+    balanco: T => { const s = S(T * 3.4), c = C(T * 3.4); return { hx: s * .09, hy: -.03, sp: [0, s * .3, s * .07], ch: [0, -s * .35, 0], hd: [0, s * .1, s * .14], gr: [.2 + s * .22, -.06, -.14 + c * .1], gl: [-.2 + s * .22, -.06, -.14 - c * .1] } },
+    twist: T => { const s = S(T * 7); return { hx: S(T * 3.5) * .04, hy: -.07 + ab(S(T * 3.5)) * .02, sp: [0, s * .55, 0], ch: [0, -s * .25, 0], hd: [0, -s * .3, 0], gr: [.24 + s * .06, -.1, -.22], gl: [-.24 + s * .06, -.1, -.22], fr: [s * .05, 0, 0], fl: [s * .05, 0, 0] } },
+    moonwalk: T => { const u = fr(T * 1.3); return { hy: -.02, sp: [.08, 0, 0], hd: [.1, 0, 0], gr: [.3, .52, -.1], gl: [-.26, -.06, -.12], fr: foot(u), fl: foot(fr(u + .5)) } },
+    robo: T => { const q = T * 3.2, i = Math.floor(q), f = st(fr(q), 0, .25), A = robo[i % 4], B = robo[(i + 1) % 4], m3 = k => A[k].map((v, j) => mix(v, B[k][j], f));
+      return { hy: -.03, sp: [0, mix(A.sp, B.sp, f), 0], hd: [0, mix(A.hd, B.hd, f), 0], gr: m3('gr'), gl: m3('gl'), fr: [.03, 0, 0], fl: [-.03, 0, 0] } },
+    giro: T => { const u = clamp(T / 1.5, 0, 1), e = 1 - (1 - u) * (1 - u), j = Math.max(0, S(clamp(T / 1.1, 0, 1) * PI)); return { spin: e * TAU * 2, by: j * .28, hy: -.04, gr: [.5, .12, -.05], gl: [-.5, .12, -.05], fr: [0, j * .3, 0], fl: [0, j * .3, 0] } },
+    soco_ar: T => { const pr = Math.max(0, S(T * 9)), pl = Math.max(0, S(T * 9 + PI)); return { hy: -.1, sp: [-.1, (pr - pl) * .25, 0], ch: [0, (pl - pr) * .3, 0], hd: [-.05, 0, 0], gr: [.1 + pr * .1, .2, -.2 - pr * .42], gl: [-.1 - pl * .1, .2, -.2 - pl * .42], fr: [.02, 0, .18], fl: [-.02, 0, -.12] } },
+    bracos_alto: T => { const h = ab(S(T * 5.5)); return { hy: h * .06, hd: [.25, 0, 0], ch: [.06, 0, 0], gr: [.28 + S(T * 11) * .04, .66, 0], gl: [-.28 - S(T * 11) * .04, .66, 0], fr: [0, h * .08, 0], fl: [0, h * .08, 0] } },
+    salto_vit: T => { const u = fr(T / 1.3), j = clamp(u / .7, 0, 1), air = Math.max(0, S(j * PI)), pre = u < .15 ? S(u / .15 * PI / 2) : 0, land = u > .7 && u < .85 ? S((u - .7) / .15 * PI) : 0;
+      return { by: air * .5, hy: -.1 * pre - .12 * land, ch: [.15 * air, 0, 0], hd: [.2 * air, 0, 0], gr: [.3, .2 + air * .45, -.05 - .1 * air], gl: [-.28, -.2 + air * .2, -.05], fr: [0, air * .2, .05 * air], fl: [0, air * .3, -.1 * air] } },
+    flex: T => { const s = S(T * 2.2), p = ab(S(T * 4.4)) * .05; return { hy: -.03, ch: [.12, s * .4, 0], sp: [0, -s * .15, 0], hd: [0, -s * .35, s * .08], gr: [.5, .32 + p, 0], gl: [-.5, .32 + p, 0], fr: [.06, 0, 0], fl: [-.06, 0, 0] } },
+    aplauso_lento: T => { const k = ab(S(T * 3.1)), g = .02 + k * .11; return { hd: [-.05 + (1 - k) * .08, 0, 0], ch: [.05, 0, 0], gr: [g, .14, -.34], gl: [-g, .14, -.34] } },
+    chute_ar: T => { const q = T * 2.6, k = Math.max(0, S(clamp(fr(q) * 1.4, 0, 1) * PI)), R = Math.floor(q) % 2 === 0; const kick = [0, k * .55, -k * .7];
+      return { hy: -.02, ch: [.18 * k, 0, 0], sp: [.1 * k, 0, 0], gr: [.45, .1, -.05], gl: [-.45, .1, -.05], fr: R ? kick : [0, 0, 0], fl: R ? [0, 0, 0] : kick } },
+    tchau: T => ({ hx: S(T * 3) * .03, hy: -.01 + ab(S(T * 3)) * .02, hd: [0, 0, .12], sp: [0, 0, .05], gr: [.36 + S(T * 10) * .12, .64, -.02], gl: [-.3, -.05, -.02] }),
+    reverencia: T => { const b = st(T, 0, .7) * (1 - st(T, 1.8, 2.5)); return { hy: -.08 * b, sp: [-.95 * b, 0, 0], ch: [-.2 * b, 0, 0], hd: [-.1 * b, 0, 0], gr: [.22, -.34 + .1 * b, -.18 * b], gl: [-.22, -.34 + .1 * b, -.18 * b], fr: [0, 0, .05 * b], fl: [0, 0, -.05 * b] } },
+    cambalhota: T => { const u = clamp((T - .25) / .8, 0, 1), e = u * u * (3 - 2 * u), air = S(u * PI), pre = st(T, 0, .2) * (1 - st(T, .2, .3)), post = st(T, 1.05, 1.2) * (1 - st(T, 1.2, 1.6));
+      return { flip: e * TAU, by: air * .75, hy: -.2 * pre - .14 * post, gr: [.12, -.12, -.28 * air - .02], gl: [-.12, -.12, -.28 * air - .02], fr: [0, air * .55, -air * .3], fl: [0, air * .55, -air * .3] } },
+    heroi: T => { const b = S(T * 1.6); return { ch: [.14 + b * .02, 0, 0], sp: [.06, 0, 0], hd: [.15, S(T * .9) * .15, 0], gr: [.3, .62, -.02], gl: [-.3, -.2, -.05], fr: [.1, 0, 0], fl: [-.1, 0, 0] } },
+    rei: T => ({ hy: -.01, sp: [.07, 0, 0], ch: [.1, S(T * .9) * .1, 0], hd: [.18, S(T * 1.1) * .45, 0], gr: [-.12, .06, -.3], gl: [.12, .02, -.32], fr: [0, 0, -.08], fl: [0, 0, .08] }),
+    cair_duro: T => { const lie = st(T, .35, .85) * (1 - st(T, 2.4, 3.1)), stag = st(T, 0, .35) * (1 - st(T, .35, .5)), o = Math.max(stag, lie), rise = st(T, 2.4, 2.8) * (1 - st(T, 2.8, 3.1));
+      return { fall: lie * PI / 2, lieUp: lie * .17, hy: -.05 * stag - .15 * rise, ch: [.25 * stag, 0, 0], hd: [.2 * o, 0, 0], gr: [.3 + .25 * o, mix(-.28, .1, o), -.02], gl: [-.3 - .25 * o, mix(-.28, .1, o), -.02], fr: [0, 0, 0], fl: [0, 0, 0] } },
+    galinha: T => { const f = S(T * 15), b = S(T * 7); return { hy: -.2, sp: [-.15, 0, 0], hd: [-.12 + b * .18, 0, 0], gr: [.36, f * .12, -.04], gl: [-.36, -f * .12, -.04], fr: [.04, 0, 0], fl: [-.04, 0, 0] } },
+    pensar: T => { const s = S(T * .9); return { hx: s * .03, sp: [-.04, 0, 0], hd: [-.12, s * .4, .18], gr: [.03, .42, -.14], gl: [-.06, .1, -.28], fr: [0, Math.max(0, S(T * 6)) * .03, 0] } },
+    kungfu: T => { const q = T * 1.7, i = Math.floor(q) % 3, f = fr(q), crane = st(T, 2.0, 2.35) * (1 - st(T, 3.0, 3.3)), lo = 1 - crane, k = S(f * PI), pr = i === 0 ? k : 0, pl = i === 1 ? k : 0, op = i === 2 ? k : 0;
+      return { hy: -.22 * lo, sp: [0, (pr - pl) * .2, 0], ch: [0, (pl - pr) * .25, 0], hd: [0, (pl - pr) * .2, 0],
+        gr: [mix(.2, .55, op) + (crane ? mix(0, .1, crane) : 0), mix(.18, .5, crane) + op * .02, -.12 - .45 * pr], gl: [-mix(.2, .55, op) - crane * .1, mix(.18, .5, crane), -.12 - .45 * pl],
+        fr: [.2 * lo, crane * .55, -crane * .1], fl: [-.2 * lo, 0, 0] } }
+  };
+})();
+/* instante (s) do emote que melhor o representa, para os ícones */
+const EMO_ICON_T = { moonwalk: .5, robo: .3, giro: .35, soco_ar: .14, salto_vit: .45, chute_ar: .3, reverencia: 1.2, cambalhota: .55, cair_duro: 1.4, kungfu: 2.6, balanco: .4, twist: .5, galinha: .08, flex: .7, bracos_alto: .28 };
+
 function animChar(e, dt, far) {
-  const u = e.mesh.userData, B = u.b, a = u.a || (u.a = { t: Math.random() * 9, ph: 0, amp: 0, run: 0, cr: 0, air: 0, aim: 0, dead: 0, em: 0, df: 1, dr: 0, pitch: 0, px: e.x, pz: e.z, skip: 0, acc: 0, emk: null });
+  const u = e.mesh.userData, B = u.b, a = u.a || (u.a = { t: Math.random() * 9, ph: 0, amp: 0, run: 0, cr: 0, air: 0, aim: 0, dead: 0, em: 0, df: 1, dr: 0, pitch: 0, px: e.x, pz: e.z, skip: 0, acc: 0, emk: null, emp: null, emt: 0, yaw: e.yaw, yv: 0, spp: 0, ac: 0, py: e.y, vy: 0, ld: 0, sw: 0, thS: -9, wr: 0 });
   e.mesh.position.set(e.x, e.y, e.z); e.mesh.rotation.y = e.yaw;
   if (u.blob) u.blob.visible = !e.dead;
   /* longe da câmera: o esqueleto é atualizado só a cada 3 quadros */
   a.acc += dt; if (far && (a.skip = (a.skip + 1) % 3)) return; dt = a.acc; a.acc = 0;
-  a.t += dt; const k = r => Math.min(1, dt * r), sm = (n, v, r) => a[n] += (v - a[n]) * k(r);
+  a.t += dt; const k = r => Math.min(1, dt * r), sm = (n, v, r) => a[n] += (v - a[n]) * k(r), idt = 1 / Math.max(dt, .001);
   const dx = e.x - a.px, dz = e.z - a.pz; a.px = e.x; a.pz = e.z; const dl = Math.hypot(dx, dz), sp = e.dead ? 0 : e.speed || 0;
   if (dl > .002 && dl < 1) { const fx = -Math.sin(e.yaw), fz = -Math.cos(e.yaw); sm('df', (dx * fx + dz * fz) / dl, 10); sm('dr', (dx * -fz + dz * fx) / dl, 10) }
-  sm('amp', sp > .4 && !e.airborne ? 1 : 0, 10); sm('run', sp > 5.3 ? 1 : 0, 8); sm('cr', e.crouch ? 1 : 0, 12); sm('air', e.airborne ? 1 : 0, 14);
+  /* giro do corpo (inclina nas curvas), aceleração (inclina ao acelerar/frear) e velocidade vertical (subida, queda, aterrissagem) */
+  let dyaw = e.yaw - a.yaw; dyaw = Math.atan2(Math.sin(dyaw), Math.cos(dyaw)); a.yaw = e.yaw; sm('yv', clamp(dyaw * idt, -7, 7), 9);
+  sm('ac', clamp((sp - a.spp) * idt / 22, -1, 1), 7); a.spp = sp;
+  const vy0 = a.vy; sm('vy', clamp((e.y - a.py) * idt, -14, 14), 14); a.py = e.y;
+  sm('amp', sp > .4 && !e.airborne ? 1 : 0, 10); sm('run', sp > 5.3 ? 1 : 0, 8); sm('cr', e.crouch ? 1 : 0, 12);
+  const air0 = a.air; sm('air', e.airborne ? 1 : 0, 14);
+  if (air0 > .5 && a.air < .5 && vy0 < -2.5) a.ld = Math.min(1, -vy0 / 9);
+  a.ld *= Math.max(0, 1 - dt * 7);
   sm('aim', e.aim && !e.dead ? 1 : 0, 14); sm('pitch', clamp(e.pitch || 0, -1, 1), 16);
-  const emote = !e.dead && e.emote || null; if (emote) a.emk = emote; sm('em', emote ? 1 : 0, 6);
+  const emote = !e.dead && e.emote || null; if (emote) { if (emote !== a.emp) { a.emp = emote; a.emt = a.t } a.emk = emote } else a.emp = null; sm('em', emote ? 1 : 0, 6);
+  if (e.swapK) { a.sw = 1; e.swapK = 0 } a.sw = Math.max(0, a.sw - dt * 3.4);
+  if (e.thrK) { a.thS = a.t; e.thrK = 0 }
   a.dead = clamp(a.dead + (e.dead ? dt * 1.7 : -dt * 8), 0, 1);
   e.shotK = (e.shotK || 0) * Math.max(0, 1 - dt * 16); e.flinch = (e.flinch || 0) * Math.max(0, 1 - dt * 7);
   const { amp, run, cr, air, aim, pitch } = a, die = a.dead * a.dead * (3 - 2 * a.dead), kk = e.shotK, fl = e.flinch;
   const em = a.em, E = em > .01 ? a.emk : null, w = n => E === n ? em : 0;
+  const X = E && EMO[E] ? EMO[E](a.t - a.emt) : null, xe = X ? em : 0, xv = n => X && X[n] ? X[n] * xe : 0, xadd = (o, v) => { if (v) { o.rotation.x += v[0] * xe; o.rotation.y += v[1] * xe; o.rotation.z += v[2] * xe } };
   const win = Math.max(w('win'), w('comemorar')), lose = w('lose'), dance = w('danca'), push = w('flexao'), laugh = w('rir'), wave = w('acenar'), salute = w('continencia'), thumb = w('joinha'), clap = w('palmas');
+  /* arremesso de granada: preparação (0–.22 s), liberação (.24 s) e conclusão */
+  const tt = a.t - a.thS, thr = tt >= 0 && tt < .7 && !e.dead;
+  const tA = thr ? st01(tt, 0, .2) * (1 - st01(tt, .2, .32)) : 0, tB = thr ? st01(tt, .2, .32) * (1 - st01(tt, .5, .68)) : 0, tH = thr ? st01(tt, 0, .15) * (1 - st01(tt, .55, .7)) : 0, tS = thr ? st01(tt, .2, .3) : 0, tF = thr ? st01(tt, .3, .6) : 0;
+  if (u.nade) u.nade.visible = thr && tt < .25;
+  const rise = air * clamp(a.vy / 4, 0, 1), fall = air * clamp(-a.vy / 6, 0, 1), ld = a.ld, turn = clamp(a.yv, -6, 6);
   const stride = mix(.25, .4, run) * mix(1, .7, cr); a.ph += dt * Math.min(15, Math.max(5, sp * Math.PI / (2 * stride))) * (amp > .05 ? 1 : 0);
   const breath = Math.sin(a.t * 1.9), ph = a.ph, hop = win * Math.max(0, Math.sin(a.t * 6)) * .05;
   /* quadril e pernas */
-  const hy = .96 - cr * .36 - Math.abs(Math.sin(ph)) * (.022 + .025 * run) * amp + breath * .003 * (1 - amp) - lose * .07 + hop - Math.sin(die * Math.PI) * .22 - dance * Math.abs(Math.sin(a.t * 6)) * .07;
-  B.hips.position.set(Math.sin(ph) * .016 * amp + dance * Math.sin(a.t * 3) * .1, hy, cr * .05);
+  const hy = .96 - cr * .36 - Math.abs(Math.sin(ph)) * (.022 + .025 * run) * amp + breath * .003 * (1 - amp) - lose * .07 + hop - Math.sin(die * Math.PI) * .22 - dance * Math.abs(Math.sin(a.t * 6)) * .07 - ld * .14 + xv('hy');
+  B.hips.position.set(Math.sin(ph) * .016 * amp + dance * Math.sin(a.t * 3) * .1 + xv('hx'), hy, cr * .05 + xv('hz'));
   for (const [n, s] of [['R', 1], ['L', -1]]) {
     const p = ph + (s > 0 ? 0 : Math.PI), sw = Math.sin(p) * stride * amp, lift = Math.max(0, Math.cos(p)) * (.08 + .14 * run) * amp;
-    const fx = s * (.115 + cr * .03 + lose * .02 + die * .07) + a.dr * sw; let fy = .082 + lift + hop, fz = -a.df * sw + cr * (s > 0 ? .2 : -.17) + (1 - amp) * (s > 0 ? .04 : -.05) * (1 - push);
-    if (air > .01) { fy += air * (s > 0 ? .3 : .17); fz += air * (s > 0 ? -.2 : .14) }
+    let fx = s * (.115 + cr * .03 + lose * .02 + die * .07 + ld * .03) + a.dr * sw, fy = .082 + lift + hop, fz = -a.df * sw + cr * (s > 0 ? .2 : -.17) + (1 - amp) * (s > 0 ? .04 : -.05) * (1 - push);
+    if (air > .01) { fy += air * (s > 0 ? .3 : .17) + rise * .1 - fall * .07; fz += air * (s > 0 ? -.2 : .14) }
+    if (X) { const f = s > 0 ? X.fr : X.fl; if (f) { fx += f[0] * xe; fy += f[1] * xe; fz += f[2] * xe } }
     const th = B['th' + n], sh = B['sh' + n];
     solveIK(th, sh, .43, .43, fx - B.hips.position.x, fy - B.hips.position.y, fz - B.hips.position.z, s * .12, 0, -1);
     B['ft' + n].quaternion.copy(th.quaternion).multiply(sh.quaternion).invert();
+    B['ft' + n].rotation.x += fall * .14 - air * (s > 0 ? .16 : .1) - lift * .7;        // tornozelo: ponta do pé acompanha o passo/pulo
   }
-  /* tronco e cabeça acompanham a direção do olhar */
-  const lean = .04 * amp + .2 * run + .26 * cr, twist = -.34 * (1 - Math.max(em, die)), shake = laugh * Math.sin(a.t * 19) * .06;
-  B.spine.rotation.set(pitch * .2 - lean - lose * .26 + fl * .08 + laugh * .16 + shake, Math.sin(ph) * .05 * amp + dance * Math.sin(a.t * 3) * .25, Math.sin(ph) * .025 * amp + dance * Math.sin(a.t * 6) * .07);
-  B.chest.rotation.set(pitch * .35 + breath * .012 + kk * .035 + fl * .2 - lose * .15 + win * .08 + laugh * .12, twist + dance * Math.sin(a.t * 3) * .3, fl * .09);
-  B.head.rotation.set(pitch * .4 + lean * .85 - aim * .09 - lose * .3 + win * .2 + fl * .22 - die * .3 + laugh * .3 + shake, -twist * .95 + lose * Math.sin(a.t * 1.7) * .22 + Math.sin(a.t * .6) * .12 * (1 - amp) * (1 - aim) * (1 - kk) * (1 - em), -aim * .13 + die * .25 + dance * Math.sin(a.t * 6) * .1);
+  /* tronco, pescoço e cabeça acompanham a direção do olhar e das curvas */
+  const lean = .04 * amp + .2 * run + .26 * cr + a.ac * .16 * (1 - cr) + ld * .2 + tB * .22 - tA * .06, twist = -.34 * (1 - Math.max(em, die)) + (tA * .7 - tB * .5) * (1 - die), shake = laugh * Math.sin(a.t * 19) * .06;
+  const lagY = -turn * .035 * (1 - Math.max(em, die)), headLead = clamp(turn * .045, -.3, .3) * (1 - Math.max(em, die));
+  B.spine.rotation.set(pitch * .2 - lean - lose * .26 + fl * .08 + laugh * .16 + shake, Math.sin(ph) * .05 * amp + dance * Math.sin(a.t * 3) * .25 + lagY * .5, Math.sin(ph) * .025 * amp + dance * Math.sin(a.t * 6) * .07 - turn * .012 * amp);
+  B.chest.rotation.set(pitch * .35 + breath * .012 + kk * .035 + fl * .2 - lose * .15 + win * .08 + laugh * .12, twist + dance * Math.sin(a.t * 3) * .3 + lagY, fl * .09);
+  const hxr = pitch * .4 + lean * .85 - aim * .09 - lose * .3 + win * .2 + fl * .22 - die * .3 + laugh * .3 + shake + rise * .12 - fall * .1 - ld * .15, hyr = -twist * .95 + headLead + lose * Math.sin(a.t * 1.7) * .22 + Math.sin(a.t * .6) * .12 * (1 - amp) * (1 - aim) * (1 - kk) * (1 - em), hzr = -aim * .13 + die * .25 + dance * Math.sin(a.t * 6) * .1;
+  B.neck.rotation.set(hxr * .4, hyr * .45, hzr * .4); B.head.rotation.set(hxr * .6, hyr * .55, hzr * .6);
+  if (X) { xadd(B.spine, X.sp); xadd(B.chest, X.ch); const nk = X.hd; if (nk) { B.neck.rotation.x += nk[0] * xe * .4; B.neck.rotation.y += nk[1] * xe * .45; B.neck.rotation.z += nk[2] * xe * .4; B.head.rotation.x += nk[0] * xe * .6; B.head.rotation.y += nk[1] * xe * .55; B.head.rotation.z += nk[2] * xe * .6 } }
   /* arma */
   const h = u.slot, gun = e.gun, info = gun && gun.userData, pistol = info && info.len < .5;
   let hx = pistol ? .02 : .09, hyy = pistol ? .2 : .09, hz = pistol ? -.36 : -.21;
@@ -259,6 +367,8 @@ function animChar(e, dt, far) {
   const carry = run * (1 - aim) * (kk > .05 ? 0 : 1);
   let rx = pitch * .45 + lean * (1 - carry) * .95, ry = -twist * (1 - carry * .3), rz = 0;
   hyy -= carry * .04; hz += carry * .02 + kk * .05; rx += kk * .09 - carry * .3; ry += carry * .55; hyy += Math.sin(ph * 2) * .008 * amp + breath * .004;
+  const swq = Math.sin(a.sw * Math.PI); hyy -= swq * .22; rx += swq * .55; rz += swq * .2;                                           // troca de arma: abaixa e levanta
+  hyy -= tH * .2; hx = mix(hx, .02, tH);
   let rl = 0, p = 0;
   if (e.reload > 0 && gun) { p = clamp(1 - e.reload / D.WEAPONS[e.gunKey].rel, 0, 1); rl = Math.max(0, Math.min(1, p / .15, (1 - p) / .12)); rz += rl * .6; rx += rl * .3; ry += rl * .22; hyy += rl * .04 }
   if (win > 0) { hx = mix(hx, .28, win); hyy = mix(hyy, .5 + Math.sin(a.t * 6) * .05, win); hz = mix(hz, -.14, win); rx = mix(rx, 1.45, win); ry = mix(ry, 0, win) }
@@ -288,6 +398,8 @@ function animChar(e, dt, far) {
   if (laugh > 0) { to(gr, laugh, .09, -.1, -.2); to(gl, laugh, -.09, -.08, -.2) }
   const up = .5 + .5 * Math.sin(T * 4.2);
   if (push > 0) { const d = -.24 - up * .22; to(gr, push, .28, .2, d); to(gl, push, -.28, .2, d) }
+  if (X) { if (X.gr) to(gr, xe, X.gr[0], X.gr[1], X.gr[2]); if (X.gl) to(gl, xe, X.gl[0], X.gl[1], X.gl[2]) }
+  if (tH > 0) to(gr, tH, mix(.34, mix(.22, -.05, tF), tS), mix(.5, mix(.34, -.12, tF), tS), mix(.3, mix(-.62, -.4, tF), tS));      // arremesso: mão atrás da cabeça → solta à frente → desce cruzando o corpo
   if (e.dummy) { gr.set(.27, -.28, -.02); gl.set(-.27, -.28, -.02) }
   if (die > 0) {
     gr.set(mix(gr.x, .52, die), mix(gr.y, .3, die), mix(gr.z, .02, die)); gl.set(mix(gl.x, -.5, die), mix(gl.y, .02, die), mix(gl.z, .03, die));
@@ -295,11 +407,37 @@ function animChar(e, dt, far) {
   }
   const elbowOut = 1 - salute * .2;
   solveIK(B.uaR, B.laR, .28, .29, gr.x, gr.y, gr.z, .8 * elbowOut, -1 + salute * .9, .35 - salute * .3); solveIK(B.uaL, B.laL, .28, .29, gl.x, gl.y, gl.z, -.8, -1, .25);
-  /* queda ao morrer (para trás ou para a frente) e flexões */
-  const dir = (e.id && e.id.charCodeAt(e.id.length - 1) & 1) ? 1 : -1;
-  u.body.rotation.x = dir * die * Math.PI / 2 - push * Math.PI / 2; u.body.position.set(0, die * .17 + push * (.24 + up * .2), push * .75);
+  /* punhos: acompanham o recuo, a recarga, o aceno e o arremesso */
+  if (B.hnR) {
+    const flick = kk * .6 + rl * .35, wv = Math.sin(T * 11) * (wave * .6 + (E === 'tchau' ? xe * .6 : 0)), idle = Math.sin(T * 1.3) * .04;
+    B.hnR.rotation.set(-.18 + flick - aim * .08 + tA * -.5 + tB * .6 + xv('wx'), 0, wv + idle + salute * .3 + thumb * -.4);
+    B.hnL.rotation.set(-.16 + rl * .45 + aim * .1, 0, -idle - clap * Math.sin(T * 10) * .15);
+  }
+  /* queda ao morrer (para trás ou para a frente), flexões e movimentos do corpo todo dos emotes */
+  const dir = (e.id && e.id.charCodeAt(e.id.length - 1) & 1) ? 1 : -1, flip = xv('flip'), roll = -turn * .028 * amp * (1 + run * .6) * (1 - Math.max(em, die));
+  u.body.rotation.set(dir * die * Math.PI / 2 - push * Math.PI / 2 + xv('fall') + flip, xv('spin'), roll);
+  u.body.position.set(0, die * .17 + push * (.24 + up * .2) + xv('by') + xv('lieUp') + (flip ? .96 * (1 - Math.cos(flip)) : 0), push * .75 + (flip ? -.96 * Math.sin(flip) : 0));
 }
+const st01 = (t, a, b) => { const x = clamp((t - a) / (b - a), 0, 1); return x * x * (3 - 2 * x) };
 
+/* ícone de um emote: a própria animação rodada num esqueleto sem malha e desenhada como bonequinho (SVG) */
+const EICON = new Map();
+function emoteIcon(k) {
+  let svg = EICON.get(k); if (svg) return svg;
+  const g = createChar({ char: 'soldado' }, null, true), e = { id: 'ico', x: 0, y: 0, z: 0, yaw: 0, pitch: 0, speed: 0, dead: false, reload: 0, emote: k, mesh: g, gun: null, w: 'ak47', dummy: false };
+  const T = EMO_ICON_T[k] ?? .9, n = Math.max(2, Math.round(T / .05)); animChar(e, .05); g.userData.a.em = 1; for (let i = 1; i < n; i++) animChar(e, .05);
+  g.updateMatrixWorld(true);
+  const B = g.userData.b, V = new THREE.Vector3(), P = (o, x = 0, y = 0, z = 0) => { V.set(x, y, z); o.localToWorld(V); return [-V.x, -V.y] };
+  const hd = P(B.head, 0, .155, 0), nk = P(B.neck), ch = P(B.chest, 0, .2, 0), hp = P(B.hips), pts = [];
+  const line = (...p) => pts.push(p.map(q => q.map(v => v.toFixed(3)).join(',')).join(' '));
+  line(hp, P(B.spine), ch, nk); line(P(B.uaL), P(B.uaR));
+  for (const n_ of ['R', 'L']) { line(P(B['ua' + n_]), P(B['la' + n_]), P(B['la' + n_], 0, -.29, 0)); line(P(B['th' + n_]), P(B['sh' + n_]), P(B['ft' + n_]), P(B['ft' + n_], 0, -.07, -.17)) }
+  const all = [hd, nk, ch, hp]; pts.forEach(p => p.split(' ').forEach(q => all.push(q.split(',').map(Number))));
+  let x0 = 9, x1 = -9, y0 = 9, y1 = -9; for (const [x, y] of all) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y) }
+  const sz = Math.max(x1 - x0, y1 - y0) + .5, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  svg = `<svg class="eico" viewBox="${(cx - sz / 2).toFixed(3)} ${(cy - sz / 2).toFixed(3)} ${sz.toFixed(3)} ${sz.toFixed(3)}" fill="none" stroke="currentColor" stroke-width="${(sz * .07).toFixed(3)}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${pts.map(p => `<polyline points="${p}"/>`).join('')}<circle cx="${hd[0].toFixed(3)}" cy="${hd[1].toFixed(3)}" r="${(sz * .075).toFixed(3)}" fill="currentColor" stroke="none"/></svg>`;
+  EICON.set(k, svg); return svg;
+}
 /* marcador acima da cabeça dos aliados */
 const MARK = {};
 function teamMark(col) {

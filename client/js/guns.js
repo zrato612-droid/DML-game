@@ -4,10 +4,11 @@
 const SKINTEX = new Map();
 function skinPaint(def, size) {
   const cv = canvas(size), x = cv.getContext('2d'), [a, b, c] = def.colors;
-  seed = 77; for (const ch of def.pattern + a + b) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483646 + 1;
+  seed = 77; for (const ch of def.pattern + a + b + (def.w || '')) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483646 + 1;
   const s = size;
   x.fillStyle = a; x.fillRect(0, 0, s, s);
-  if (def.pattern === 'camo') { for (let i = 0; i < 70; i++) { x.fillStyle = i % 2 ? b : c; const cx = rr(0, s), cy = rr(0, s); x.beginPath(); x.moveTo(cx, cy); for (let k = 0; k < 7; k++) { const an = k / 7 * 6.283, r = rr(s / 26, s / 9); x.lineTo(cx + Math.cos(an) * r * 1.5, cy + Math.sin(an) * r * .8) } x.fill() } }
+  if (SKINART[def.pattern]) SKINART[def.pattern](x, s, a, b, c);
+  else if (def.pattern === 'camo') { for (let i = 0; i < 70; i++) { x.fillStyle = i % 2 ? b : c; const cx = rr(0, s), cy = rr(0, s); x.beginPath(); x.moveTo(cx, cy); for (let k = 0; k < 7; k++) { const an = k / 7 * 6.283, r = rr(s / 26, s / 9); x.lineTo(cx + Math.cos(an) * r * 1.5, cy + Math.sin(an) * r * .8) } x.fill() } }
   else if (def.pattern === 'carbon') { const n = 24, w = s / n; for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const g = (i + j) % 2 ? x.createLinearGradient(i * w, j * w, i * w + w, j * w) : x.createLinearGradient(i * w, j * w, i * w, j * w + w); g.addColorStop(0, a); g.addColorStop(.5, c); g.addColorStop(1, a); x.fillStyle = g; x.fillRect(i * w, j * w, w, w) } x.fillStyle = b; x.fillRect(0, s * .46, s, s * .035) }
   else if (def.pattern === 'stripes') { x.save(); x.translate(s / 2, s / 2); x.rotate(-.7); for (let i = -9; i < 9; i++) { x.fillStyle = i % 3 === 0 ? b : i % 3 === 1 ? c : a; x.fillRect(i * s / 9, -s, s / (i % 3 === 0 ? 16 : 24), s * 2) } x.restore() }
   else if (def.pattern === 'hex') { const r = s / 16; x.lineWidth = s / 180; for (let j = 0; j < 12; j++) for (let i = 0; i < 11; i++) { const cx = i * r * 1.75 + (j % 2) * r * .87, cy = j * r * 1.5; x.beginPath(); for (let k = 0; k < 6; k++) { const an = k / 6 * 6.283 + .52; x.lineTo(cx + Math.cos(an) * r, cy + Math.sin(an) * r) } x.closePath(); x.strokeStyle = c; x.stroke(); if (R() < .16) { x.fillStyle = b; x.fill() } } }
@@ -21,9 +22,10 @@ function skinMaterial(id) {
   const def = skinDef(id); if (!def) return null;
   const size = Math.min(Q().tex, 512), key = id + size + (Q().lambert ? 'l' : '');
   let m = SKINTEX.get(key); if (m) return m;
-  const map = mkTex(skinPaint(def, size), true), gold = def.pattern === 'solid';
-  m = Q().lambert ? new THREE.MeshLambertMaterial({ map }) : new THREE.MeshStandardMaterial({ map, roughness: gold ? .28 : .38, metalness: gold ? .85 : def.gems ? .55 : .3 });
-  if (def.gems && !Q().lambert) { m.emissiveMap = map; m.emissive = new THREE.Color(0x333333) }
+  const map = mkTex(skinPaint(def, size), true), gold = def.pattern === 'solid', fin = def.fin;
+  m = Q().lambert ? new THREE.MeshLambertMaterial({ map }) : new THREE.MeshStandardMaterial({ map, roughness: fin ? fin.r : gold ? .28 : .38, metalness: fin ? Math.min(fin.m, .5) : gold ? .85 : def.gems ? .55 : .3 });
+  if (!Q().lambert && fin && fin.g) { m.emissiveMap = map; m.emissive = new THREE.Color(def.colors[1]); m.emissiveIntensity = fin.g * .9 }
+  else if (def.gems && !Q().lambert) { m.emissiveMap = map; m.emissive = new THREE.Color(0x333333) }
   SKINTEX.set(key, m); return m;
 }
 
@@ -39,7 +41,7 @@ function gunKit(skinId) {
     hollow: Q().lambert ? new THREE.MeshLambertMaterial({ color: 0x16181b, side: THREE.DoubleSide }) : new THREE.MeshStandardMaterial({ color: 0x16181b, roughness: .5, metalness: .7, side: THREE.DoubleSide }),
     coat: new THREE.MeshBasicMaterial({ color: 0x3d7fb8 })
   };
-  if (sk) M.skin = sk;
+  if (sk) { M.skin = sk; M.wood = M.tan = M.olive = M.brown = M.gray = sk }       // com skin, coronha, guarda-mão e empunhadura também ganham o desenho
   /* "pintável": recebe a skin quando há uma equipada */
   const P = m => sk || m;
   let target = body;

@@ -7,9 +7,9 @@
   <div id="topbar"><b id="hMode"></b><span id="hScore"></span><span id="hTime"></span></div>
 
   <div id="csTop">
-    <div class="tm a"><span id="teamA" class="tl">ALIADOS</span><b id="scA">0</b><span id="pipsA" class="pips"></span></div>
-    <div class="mid"><span id="csClock">0:00</span><span id="csRound">RODADA 1</span></div>
-    <div class="tm b"><b id="scB">0</b><span id="teamB" class="tl">INIMIGOS</span><span id="pipsB" class="pips"></span></div>
+    <div class="tm a"><div class="pips" id="pipsA"></div><b id="scA">0</b></div>
+    <div class="mid"><span id="csClock">1:45</span><small id="csRound"></small></div>
+    <div class="tm b"><b id="scB">0</b><div class="pips" id="pipsB"></div></div>
   </div>
   <ul id="csTeam"></ul>
   <canvas id="mini" width="128" height="128"></canvas>
@@ -51,6 +51,9 @@
   <button class="hbtn" data-id="map" data-icon="map" aria-label="Mapa"></button>
   <button class="hbtn" data-id="emote" data-icon="smile" aria-label="Reações"></button>
   <button class="hbtn" data-id="nade" data-icon="nade" aria-label="Granada"><b id="nadeN" class="nbadge"></b></button>
+  <button class="hbtn novoice" data-id="mic" aria-label="Microfone"></button>
+  <button class="hbtn novoice" data-id="spk" aria-label="Alto-falante"></button>
+  <button class="hbtn novoice" data-id="vox" data-icon="voice" aria-label="Jogadores na voz"></button>
 
   <div id="buyPanel" class="pop hide">
     <div class="phead"><b>LOJA DA RODADA</b><span id="buyMoney">$ 0</span><span id="buyTime" class="tm"></span><button id="buyClose" data-icon="close" class="ico" aria-label="Fechar"></button></div>
@@ -60,6 +63,11 @@
   <div id="swapPanel" class="pop hide">
     <div class="phead"><b>ARMAS</b><button id="swapClose" data-icon="close" class="ico" aria-label="Fechar"></button></div>
     <div id="swapList" class="buyrow"></div>
+  </div>
+  <div id="voicePop" class="pop hide">
+    <div class="phead"><b>VOZ DA EQUIPE</b><button id="voiceClose" data-icon="close" class="ico" aria-label="Fechar"></button></div>
+    <p id="voiceNote" class="note"></p>
+    <div id="voiceList"></div>
   </div>
   <div id="wheel" class="pop hide">
     <div class="phead"><b>REAÇÕES</b><button id="wheelClose" data-icon="close" class="ico" aria-label="Fechar"></button></div>
@@ -136,11 +144,11 @@
     <div class="gwallet" data-wallet></div>
   </header>
   <nav class="lmenu">
-    <button data-go="modes" class="lm"><span data-icon="users"></span><b>MULTIPLAYER</b></button>
     <button data-go="style" class="lm"><span data-icon="shirt"></span><b>ESTILO</b></button>
     <button data-go="weapons" class="lm"><span data-icon="ak47"></span><b>ARMAS</b></button>
     <button data-go="shop" class="lm"><span data-icon="cart"></span><b>LOJA</b></button>
     <button data-go="royale" class="lm"><span data-icon="gem"></span><b>SORTE ROYALE</b><i id="mRyBadge" class="dotb hide"></i></button>
+    <button data-go="incubator" class="lm"><span data-icon="star"></span><b>INCUBADORA</b></button>
     <div class="lmini">
       <button data-go="missions" data-icon="target" class="mini2" title="Missões"><i id="mMisBadge" class="badge hide"></i></button>
       <button data-go="history" data-icon="history" class="mini2" title="Histórico"></button>
@@ -150,9 +158,12 @@
   <aside class="lplay">
     <div id="mSizes" class="sizes"></div>
     <div class="modecard"><b id="mModeName"></b><small id="mModeSub"></small>
-      <div id="mChips" class="chips3"></div></div>
+      <div id="mChips" class="chips3"></div><button data-go="modes" class="link allmodes">VER TODOS OS MODOS ▸</button></div>
     <button id="mPlay" class="gold big">JOGAR</button>
   </aside>
+  <div id="lobTags" class="lobtags hide"></div>
+  <div id="mBar" class="mbar"><button id="mMic" class="emobtn vbtn hide" aria-label="Microfone"></button><button id="mEmote" class="emobtn" aria-label="Emotes" title="Emotes"><span data-icon="smile"></span><b>EMOTES</b></button><button id="mSpk" class="emobtn vbtn hide" aria-label="Alto-falante"></button></div>
+  <div id="mEmoPop" class="emopop hide"></div>
   <p id="mNotice" class="notice hide"></p>
 </section>
 
@@ -196,7 +207,7 @@
 <!-- ============ LOJA ============ -->
 <section id="shop" class="scr hide panelscr">
   <header class="phd"><button data-go="menu" data-icon="prev" class="ico" aria-label="Voltar"></button><h2 id="shopTitle">LOJA</h2><div id="shopWallet" class="wallet"></div></header>
-  <div id="shopTabs" class="tabs"></div>
+  <div id="shopTabs" class="tabs"></div><div class="shopbar"><div id="shopFilt" class="chips3 hide"></div><div id="shopTimer" class="shoptimer hide"></div></div>
   <div class="shopbody">
     <div id="shopGrid" class="grid"></div>
     <aside class="shopside">
@@ -237,12 +248,31 @@
     <div class="ryright">
       <div class="prizeb"><small>PRÊMIO PRINCIPAL</small><b id="ryMain"></b><div id="ryMainItems" class="rythumbs"></div></div>
       <div class="luck"><span>SORTE</span><b id="ryLuckN">0 / 100</b><span class="pbar"><i id="ryLuck"></i></span><small id="ryLuckHint"></small></div>
+      <div id="ryOdds" class="ryodds"></div>
       <div id="ryGrid" class="prizegrid"></div>
       <div class="rybuy"><button id="ryOne" class="gold"></button><button id="ryTen" class="gold"></button></div>
       <label class="chk"><input id="ryVoucher" type="checkbox"> <span id="ryVchTxt">Pagar com voucher</span></label>
       <div class="row"><button id="ryHist">HISTÓRICO</button><button id="ryDaily">VOUCHERS DIÁRIOS</button></div>
     </div></div>
   <div id="ryRes" class="hide"></div>
+</section>
+<section id="incubator" class="scr hide gscr">
+  <header class="gtop"><button class="backbtn" data-go="menu"><span data-icon="prev"></span>VOLTAR</button><div class="gtitle"><h2>INCUBADORA</h2><small>DML: CROSSFIRE</small></div><div class="grow"></div><div id="icFrag" class="icfrag"></div><div class="gwallet" data-wallet></div></header>
+  <div class="gbody ry"><nav id="icTabs" class="vtabs"><button class="vt on" data-ictab="draw"><span>INCUBAR</span></button><button class="vt" data-ictab="exch"><span>LOJA DE TROCA</span></button></nav>
+    <div id="icDraw" class="icpane">
+      <div class="icleft"><div id="icView" class="view"></div><div id="icName" class="icname"></div><div id="icSex" class="icsex"></div></div>
+      <div class="icright">
+        <div id="icPairs" class="icpairs"></div>
+        <div id="icOdds" class="icodds"></div><div id="icPity" class="icpity"></div>
+        <div class="icpool"><small class="cap">PRÊMIOS POSSÍVEIS</small><div id="icRarTabs" class="rts"></div><div id="icPool" class="prizegrid"></div></div>
+        <div class="row"><button id="icHist">HISTÓRICO</button></div>
+        <div class="icbuy"><div class="rybuy"><button id="icOne" class="gold"></button><button id="icTen" class="gold"></button></div>
+        <label class="chk"><input id="icVoucher" type="checkbox"> <span id="icVchTxt">Pagar com voucher</span></label></div>
+      </div>
+    </div>
+    <div id="icExch" class="icpane hide icx"><div id="icExFilt" class="rts"></div><small id="icExInfo" class="note"></small><div id="icExGrid" class="prizegrid xg"></div></div>
+  </div>
+  <div id="icRes" class="hide"></div>
 </section>
 <section id="missions" class="scr hide panelscr">
   <header class="phd"><button data-go="menu" data-icon="prev" class="ico" aria-label="Voltar"></button><h2>MISSÕES</h2></header>
@@ -284,7 +314,7 @@
 <section id="rooms" class="scr hide panelscr">
   <header class="phd"><button data-go="menu" data-icon="prev" class="ico" aria-label="Voltar"></button><h2>SALAS PRIVADAS</h2></header>
   <div class="listwrap form">
-    <p class="note">Para jogar com amigos por código, pelo Firebase. Não valem dinheiro nem pontos: moedas e patente só vêm das partidas do servidor.</p>
+    <p class="note">Para jogar com amigos por código (conexão direta entre os aparelhos). Não valem dinheiro nem pontos: moedas e patente só vêm das partidas do servidor.</p>
     <label>Modo <select id="rmMode"><option value="ffa">Cada um por si</option><option value="tdm">Mata-mata em equipe</option><option value="duel">Duelo 1v1</option><option value="cs">CS 4 contra 4</option></select></label>
     <label>Mapa <select id="rmMap"></select></label>
     <label id="rmLimitRow">Limite de abates <input id="rmLimit" type="number" min="3" max="100" value="20"></label>
@@ -329,6 +359,16 @@
   </div>
 </section>
 
+<div id="gpair" class="hide" role="dialog" aria-modal="true" aria-labelledby="gpTitle">
+  <div class="mbox">
+    <h3 id="gpTitle">ENTRAR COM GOOGLE</h3>
+    <p id="gpMsg"></p>
+    <div class="gpcode"><small>Código de conferência (confira no navegador)</small><b id="gpCode">------</b></div>
+    <small id="gpLink" class="gplink"></small>
+    <small id="gpStat" class="gpstat" aria-live="polite"></small>
+    <div class="mbtns"><button id="gpCancel">Cancelar</button><button id="gpCopy">Copiar link</button><button id="gpChrome" class="hide">Abrir no navegador</button><button id="gpOpen" class="pri">Abrir o Google</button></div>
+  </div>
+</div>
 <div id="invPop" class="hide"></div>
 <div id="modal" class="hide"><div class="mbox"><h3 id="mTitle"></h3><div id="mBody"></div><div id="mBtns" class="mbtns"></div></div></div>
 <div id="rot" class="hide"><div><div class="rotic"></div><b>GIRE O APARELHO</b><small>O DML: CROSSFIRE é jogado na horizontal.</small></div></div>
