@@ -1,0 +1,25 @@
+# Modelo para o Render (render.com): New + > Blueprint, apontando para o repositório do GitHub.
+# Passo a passo completo no README ("Publicar no Render").
+services:
+  - type: web
+    name: dml-crossfire
+    runtime: node
+    plan: free
+    buildCommand: node tools/build.js
+    startCommand: node server/index.js
+    healthCheckPath: /health
+    envVars:
+      # ---- Login com Google (OAuth 2.0). Crie em console.cloud.google.com > APIs e serviços > Credenciais > ID do cliente OAuth (Aplicativo da Web).
+      #      URI de redirecionamento autorizado: <PUBLIC_URL>/auth/google/callback
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET          # SEGREDO: só aqui, nunca no código nem no GitHub
+        sync: false
+      - key: PUBLIC_URL                    # endereço público do serviço, ex.: https://dml-crossfire.onrender.com
+        sync: false
+      # ---- Onde as contas ficam salvas. O plano grátis do Render APAGA o disco a cada reinício/deploy:
+      #      use o Redis gratuito do Upstash (abaixo) ou um disco persistente (plano pago) com DATA_DIR=/var/data.
+      - key: UPSTASH_REDIS_REST_URL
+        sync: false
+      - key: UPSTASH_REDIS_REST_TOKEN
+        sync: false
