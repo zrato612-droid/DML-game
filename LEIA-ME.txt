@@ -1,0 +1,13 @@
+MÚSICA DO JOGO — "Ticket to the Rome"
+
+Esta pasta contém a faixa enviada pelo dono do jogo: ticket-to-the-rome.mp3
+
+- O jogo toca esse arquivo como música de fundo, sempre começando em 1:40.
+- Quando a faixa chega ao fim, volta para 1:40 e repete.
+- O servidor lê a pasta a cada acesso: para trocar a música, substitua o arquivo (mesmo nome:
+  ticket-to-the-rome.mp3, .m4a, .ogg ou .wav) e recarregue o jogo.
+- Hospedagem só de arquivos (sem o servidor Node): rode "node tools/build.js" e suba a pasta public/
+  inteira; o build copia a faixa para public/music/.
+- Cada jogador também pode escolher o próprio arquivo em Configurações > Áudio > Arquivo de música
+  (fica guardado só no aparelho dele e tem prioridade).
+- A pasta pode ficar em outro lugar com a variável de ambiente MUSIC_DIR.
